@@ -61,18 +61,7 @@
       "benchmark_land_sqm": 1450
     }
   ],
-  "localities": [
-    "Sovereign Crescent",
-    "Sovereign Crest",
-    "Harcrest Estate",
-    "Cathies Lane",
-    "Templeton Primary",
-    "Golden Mile",
-    "Jells Park",
-    "Carrington Estate",
-    "Knox School",
-    "Caulfield Grammar"
-  ],
+  "localities": [],
   "builder_models": [
     {
       "builder": "Beachwood Homes",
