@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Melbourne KDRB Finder — Local Control Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen py-10 px-4 sm:px-6 lg:px-8">
+  <div class="max-w-4xl mx-auto">
+    <!-- Header -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 mb-8 shadow-2xl">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <div class="inline-flex items-center gap-2 bg-blue-500/10 text-blue-400 border border-blue-500/20 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider mb-2">
+            <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+            Private Local App • 6:00 AM AEDT Scheduled
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Melbourne KDRB &amp; Lot Control Portal</h1>
+          <p class="text-slate-400 text-sm mt-1">Configures daily intelligence criteria for Wantirna South, Glen Waverley, and SE corridors.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-sync" onclick="syncFromGitHub()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-4 py-2 rounded-lg transition-all flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            Fetch From Repo
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Security & GitHub Repo Connection (Stored locally in browser only) -->
+    <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 mb-8 backdrop-blur-sm">
+      <h2 class="text-base font-bold text-white flex items-center gap-2 mb-4">
+        <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+        Private Repository Security &amp; Credentials
+      </h2>
+      <p class="text-xs text-slate-400 mb-4">Credentials are saved exclusively in your Mac browser's encrypted local storage. They never leave your machine.</p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">GitHub Username</label>
+          <input type="text" id="gh-owner" placeholder="your-github-username" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Repository Name</label>
+          <input type="text" id="gh-repo" placeholder="melbourne-kdrb-finder" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Fine-Grained Token (PAT)</label>
+          <input type="password" id="gh-token" placeholder="github_pat_..." class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Configuration Form -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6">
+      
+      <!-- Alert Delivery Mode -->
+      <div>
+        <label class="block text-sm font-bold text-white mb-2">1. Morning Alert Behavior (Daily 6:00 AM AEDT)</label>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-xl p-3 cursor-pointer hover:border-blue-500/50 transition-all">
+            <input type="radio" name="alert_mode" value="listing" checked class="text-blue-500 focus:ring-0">
+            <div>
+              <div class="text-xs font-bold text-white">Listing Digest (Recommended)</div>
+              <div class="text-[11px] text-slate-400">Delivers all available active lots matching criteria every morning.</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-xl p-3 cursor-pointer hover:border-blue-500/50 transition-all">
+            <input type="radio" name="alert_mode" value="heartbeat" class="text-blue-500 focus:ring-0">
+            <div>
+              <div class="text-xs font-bold text-white">Heartbeat Check</div>
+              <div class="text-[11px] text-slate-400">Sends 1-line check-in if 0 new matches.</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-3 bg-slate-950 border border-slate-800 rounded-xl p-3 cursor-pointer hover:border-blue-500/50 transition-all">
+            <input type="radio" name="alert_mode" value="silence" class="text-blue-500 focus:ring-0">
+            <div>
+              <div class="text-xs font-bold text-white">Silent Mode</div>
+              <div class="text-[11px] text-slate-400">Total radio silence unless a new listing appears.</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Land Size & Price Slider -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4 border-t border-slate-800">
+        <div>
+          <label class="block text-sm font-bold text-white mb-1">
+            2. Minimum Land Size (m²)
+            <span class="text-xs font-normal text-amber-400 ml-1">(Strict Hard Clamp: ≥650m²)</span>
+          </label>
+          <p class="text-xs text-slate-400 mb-2">Mandatory for Victorian 35% Garden Area with 54-64sq French Provincial.</p>
+          <input type="number" id="min-land" min="650" value="650" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-white font-bold focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-sm font-bold text-white mb-1">
+            3. Maximum Purchase Price Guide
+            <span id="price-display" class="text-xs font-bold text-blue-400 ml-2">$1,100,000</span>
+          </label>
+          <p class="text-xs text-slate-400 mb-2">Filter ceiling for land or knockdown acquisition.</p>
+          <input type="range" id="max-price" min="700000" max="1300000" step="25000" value="1100000" oninput="updatePriceDisplay(this.value)" class="w-full accent-blue-500">
+        </div>
+      </div>
+
+      <!-- Suburbs Selection -->
+      <div class="pt-4 border-t border-slate-800">
+        <label class="block text-sm font-bold text-white mb-1">4. Target Suburbs (Order of Priority)</label>
+        <p class="text-xs text-slate-400 mb-3">Select the South East family corridors to monitor:</p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Wantirna South" checked class="rounded text-blue-500">
+            <span>#1 Wantirna South</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Glen Waverley" checked class="rounded text-blue-500">
+            <span>#2 Glen Waverley</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Wheelers Hill" checked class="rounded text-blue-500">
+            <span>#3 Wheelers Hill</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Mount Waverley" checked class="rounded text-blue-500">
+            <span>#4 Mount Waverley</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Wantirna" checked class="rounded text-blue-500">
+            <span>#5 Wantirna</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Rowville" checked class="rounded text-blue-500">
+            <span>#6 Rowville</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Lysterfield" checked class="rounded text-blue-500">
+            <span>#7 Lysterfield</span>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="suburb" value="Burwood East" checked class="rounded text-blue-500">
+            <span>#8 Burwood East</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Priority Localities / Elite Pockets -->
+      <div class="pt-4 border-t border-slate-800">
+        <label class="block text-sm font-bold text-white mb-1">5. Priority Localities &amp; Elite Pockets (Comma Separated)</label>
+        <p class="text-xs text-slate-400 mb-2">Streets and estates that receive full prestige confidence scores (avoids secondary pocket penalty):</p>
+        <textarea id="localities" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-blue-500">Sovereign Crescent, Sovereign Crest, Harcrest Estate, Cathies Lane, Templeton Primary, Golden Mile, Jells Park, Carrington Estate, Knox School, Caulfield Grammar</textarea>
+      </div>
+
+      <!-- Property Type & Preferences -->
+      <div class="pt-4 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-bold text-white mb-2">6. Ingestion Categories</label>
+          <div class="flex gap-4">
+            <label class="flex items-center gap-2 text-xs font-semibold text-slate-300">
+              <input type="checkbox" id="type-house" checked class="rounded text-blue-500">
+              <span>Established Houses (Knockdown)</span>
+            </label>
+            <label class="flex items-center gap-2 text-xs font-semibold text-slate-300">
+              <input type="checkbox" id="type-land" checked class="rounded text-blue-500">
+              <span>Vacant Residential Land</span>
+            </label>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-bold text-white mb-2">7. Sale Method Preference</label>
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-300">
+            <input type="checkbox" id="pref-private" checked class="rounded text-blue-500">
+            <span>Prioritize Private Sale / EOI over Auction (+15 pts)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Facing Direction Preference -->
+      <div class="pt-4 border-t border-slate-800">
+        <label class="block text-sm font-bold text-white mb-1">
+          8. Preferred Facing Direction (Street Frontage / House Entrance)
+          <span class="text-xs font-normal text-emerald-400 ml-1">(+10 pts Bonus Score)</span>
+        </label>
+        <p class="text-xs text-slate-400 mb-2">Orientation where street entrance is at the chosen direction (North-facing lots maximize natural light and thermal efficiency):</p>
+        <div class="max-w-xs">
+          <select id="facing-direction" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white font-semibold focus:outline-none focus:border-blue-500">
+            <option value="North" selected>North Facing (Street Entrance • Highest Score)</option>
+            <option value="North Rear">North Rear (Backyard Solar Aspect • Highest Score)</option>
+            <option value="East">East Facing</option>
+            <option value="West">West Facing</option>
+            <option value="South">South Facing</option>
+            <option value="Any">Any Orientation (No Preference)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="pt-6 border-t border-slate-800 flex flex-col sm:flex-row gap-4">
+        <button onclick="saveToGitHub()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg>
+          Save Configuration to Private Repository
+        </button>
+        <button onclick="triggerImmediateScan()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+          Save &amp; Run Test Scan Now
+        </button>
+      </div>
+
+      <!-- Feedback / Log Message -->
+      <div id="status-box" class="hidden rounded-xl p-4 text-xs font-semibold"></div>
+    </div>
+  </div>
+
+  <script>
+    // Load credentials from localStorage
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("gh-owner").value = localStorage.getItem("kdrb_gh_owner") || "";
+      document.getElementById("gh-repo").value = localStorage.getItem("kdrb_gh_repo") || "melbourne-kdrb-finder";
+      document.getElementById("gh-token").value = localStorage.getItem("kdrb_gh_token") || "";
+    });
+
+    function updatePriceDisplay(val) {
+      document.getElementById("price-display").innerText = "$" + Number(val).toLocaleString();
+    }
+
+    function saveCredentials() {
+      const owner = document.getElementById("gh-owner").value.trim();
+      const repo = document.getElementById("gh-repo").value.trim();
+      const token = document.getElementById("gh-token").value.trim();
+      localStorage.setItem("kdrb_gh_owner", owner);
+      localStorage.setItem("kdrb_gh_repo", repo);
+      localStorage.setItem("kdrb_gh_token", token);
+      return { owner, repo, token };
+    }
+
+    function escapeHtml(str) {
+      if (!str) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function showStatus(msg, type = "success") {
+      const box = document.getElementById("status-box");
+      box.className = type === "success" 
+        ? "bg-emerald-950 border border-emerald-800 text-emerald-200 p-4 rounded-xl text-xs font-semibold block" 
+        : "bg-rose-950 border border-rose-800 text-rose-200 p-4 rounded-xl text-xs font-semibold block";
+      box.innerHTML = msg;
+    }
+
+    function buildConfigObject() {
+      const minLand = Math.max(650, parseFloat(document.getElementById("min-land").value) || 650);
+      const maxPrice = parseFloat(document.getElementById("max-price").value) || 1100000;
+      const alertMode = document.querySelector('input[name="alert_mode"]:checked').value;
+
+      const checkedSuburbs = Array.from(document.querySelectorAll('input[name="suburb"]:checked')).map(el => el.value);
+      const suburbMap = {
+        "Wantirna South": { postcode: "3152", priority: 1, benchmark: 1250 },
+        "Glen Waverley": { postcode: "3150", priority: 2, benchmark: 1650 },
+        "Wheelers Hill": { postcode: "3150", priority: 3, benchmark: 1350 },
+        "Mount Waverley": { postcode: "3149", priority: 4, benchmark: 1650 },
+        "Wantirna": { postcode: "3152", priority: 5, benchmark: 1150 },
+        "Rowville": { postcode: "3178", priority: 6, benchmark: 1000 },
+        "Lysterfield": { postcode: "3156", priority: 7, benchmark: 950 },
+        "Burwood East": { postcode: "3151", priority: 8, benchmark: 1450 }
+      };
+
+      const suburbs = checkedSuburbs.map(s => ({
+        name: s,
+        postcode: suburbMap[s]?.postcode || "3150",
+        priority: suburbMap[s]?.priority || 5,
+        benchmark_land_sqm: suburbMap[s]?.benchmark || 1200
+      }));
+
+      const localities = document.getElementById("localities").value.split(",").map(s => s.trim()).filter(Boolean);
+      const propTypes = [];
+      if (document.getElementById("type-house").checked) propTypes.push("house");
+      if (document.getElementById("type-land").checked) propTypes.push("land");
+
+      return {
+        min_land_size: minLand,
+        min_frontage_meters: 16.0,
+        min_depth_meters: 36.0,
+        prefer_rectangular_allotment: true,
+        max_price: maxPrice,
+        min_price: 500000,
+        preferred_facing_direction: document.getElementById("facing-direction").value,
+        property_types: propTypes,
+        alert_mode: alertMode,
+        suburbs: suburbs,
+        localities: localities,
+        builder_models: [
+          { builder: "Beachwood Homes", model: "Yarra 520+", squares: 52, sqm: 483, min_width: 15.8, min_depth: 33.5, turnkey_cost: 1000000 },
+          { builder: "Metricon", model: "Vantage Provincial 54+", squares: 54, sqm: 502, min_width: 15.6, min_depth: 34.0, turnkey_cost: 1000000 },
+          { builder: "Metricon", model: "Nouvelle 57", squares: 57, sqm: 530, min_width: 16.0, min_depth: 36.0, turnkey_cost: 1300000 },
+          { builder: "Metricon", model: "Nouvelle 64", squares: 64, sqm: 595, min_width: 16.5, min_depth: 37.0, turnkey_cost: 1500000 },
+          { builder: "Singh Homes", model: "Lark 60+", squares: 60, sqm: 557, min_width: 16.2, min_depth: 35.5, turnkey_cost: 1500000 }
+        ],
+        demolition_cost_estimate: 25000,
+        prefer_private_sale: document.getElementById("pref-private").checked
+      };
+    }
+
+    async function saveToGitHub() {
+      const { owner, repo, token } = saveCredentials();
+      if (!owner || !repo || !token) {
+        showStatus("⚠️ Please provide GitHub Username, Repository Name, and Personal Access Token.", "error");
+        return false;
+      }
+
+      showStatus("Connecting to GitHub API to save config.json...", "success");
+      const url = `https://api.github.com/repos/${owner}/${repo}/contents/config.json`;
+
+      try {
+        // 1. Get existing file to retrieve current SHA
+        let currentSha = null;
+        const getRes = await fetch(url, {
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github.v3+json"
+          }
+        });
+        if (getRes.status === 200) {
+          const data = await getRes.json();
+          currentSha = data.sha;
+        }
+
+        // 2. Put updated config
+        const configObj = buildConfigObject();
+        const contentStr = JSON.stringify(configObj, null, 2);
+        const encodedContent = btoa(unescape(encodeURIComponent(contentStr)));
+
+        const bodyPayload = {
+          message: "chore: update search criteria via local control panel",
+          content: encodedContent
+        };
+        if (currentSha) {
+          bodyPayload.sha = currentSha;
+        }
+
+        const putRes = await fetch(url, {
+          method: "PUT",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github.v3+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(bodyPayload)
+        });
+
+        if (putRes.status === 200 || putRes.status === 201) {
+          showStatus("✅ <strong>Configuration successfully committed to private repository!</strong><br>The next scheduled run at 6:00 AM AEDT will use these exact criteria.", "success");
+          return true;
+        } else {
+          const err = await putRes.json().catch(() => ({ message: "Unknown error" }));
+          showStatus(`❌ GitHub Error (${putRes.status}): ${escapeHtml(err.message)}`, "error");
+          return false;
+        }
+      } catch (e) {
+        showStatus(`❌ Network error while saving to GitHub: ${escapeHtml(e.message)}`, "error");
+        return false;
+      }
+    }
+
+    async function triggerImmediateScan() {
+      const { owner, repo, token } = saveCredentials();
+      if (!owner || !repo || !token) {
+        showStatus("⚠️ Please provide GitHub credentials first.", "error");
+        return;
+      }
+
+      const saved = await saveToGitHub();
+      if (!saved) {
+        showStatus("⚠️ Scan aborted because configuration could not be saved to repository.", "error");
+        return;
+      }
+
+      showStatus("Triggering immediate GitHub Actions workflow scan...", "success");
+      const url = `https://api.github.com/repos/${owner}/${repo}/actions/workflows/daily_alert.yml/dispatches`;
+
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github.v3+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ ref: "main" })
+        });
+
+        if (res.status === 204) {
+          showStatus("🚀 <strong>Workflow Dispatched!</strong> GitHub Actions is now scanning listings. Check your email inbox in ~2 minutes.", "success");
+        } else {
+          const err = await res.json().catch(() => ({ message: "Unknown error" }));
+          showStatus(`❌ Workflow Dispatch Failed (${res.status}): ${escapeHtml(err.message)}`, "error");
+        }
+      } catch (e) {
+        showStatus(`❌ Network error triggering workflow: ${escapeHtml(e.message)}`, "error");
+      }
+    }
+
+    async function syncFromGitHub() {
+      const { owner, repo, token } = saveCredentials();
+      if (!owner || !repo || !token) {
+        showStatus("⚠️ Please enter your credentials first to sync from repository.", "error");
+        return;
+      }
+
+      showStatus("Fetching config.json from repository...", "success");
+      try {
+        const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/config.json`, {
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Accept": "application/vnd.github.v3+json"
+          }
+        });
+        if (res.status === 200) {
+          const data = await res.json();
+          const decoded = decodeURIComponent(escape(atob(data.content)));
+          const cfg = JSON.parse(decoded);
+
+          // Populate form
+          document.getElementById("min-land").value = cfg.min_land_size || 650;
+          document.getElementById("max-price").value = cfg.max_price || 1100000;
+          updatePriceDisplay(cfg.max_price || 1100000);
+
+          if (cfg.alert_mode) {
+            const rad = document.querySelector(`input[name="alert_mode"][value="${cfg.alert_mode}"]`);
+            if (rad) rad.checked = true;
+          }
+
+          if (cfg.localities) {
+            document.getElementById("localities").value = cfg.localities.join(", ");
+          }
+
+          if (cfg.preferred_facing_direction) {
+            document.getElementById("facing-direction").value = cfg.preferred_facing_direction;
+          }
+
+          if (cfg.suburbs && Array.isArray(cfg.suburbs)) {
+            const activeSuburbs = new Set(cfg.suburbs.map(s => s.name));
+            document.querySelectorAll('input[name="suburb"]').forEach(el => {
+              el.checked = activeSuburbs.has(el.value);
+            });
+          }
+
+          if (cfg.property_types && Array.isArray(cfg.property_types)) {
+            document.getElementById("type-house").checked = cfg.property_types.includes("house");
+            document.getElementById("type-land").checked = cfg.property_types.includes("land");
+          }
+
+          if (typeof cfg.prefer_private_sale === "boolean") {
+            document.getElementById("pref-private").checked = cfg.prefer_private_sale;
+          }
+
+          showStatus("✅ Loaded latest configuration from repository.", "success");
+        } else {
+          showStatus(`❌ Could not load config (${res.status}).`, "error");
+        }
+      } catch (e) {
+        showStatus(`❌ Error fetching config: ${escapeHtml(e.message)}`, "error");
+      }
+    }
+  </script>
+</body>
+</html>

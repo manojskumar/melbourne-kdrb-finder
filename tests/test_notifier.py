@@ -1,0 +1,156 @@
+"""Unit tests for EmailNotifier, Resend API dispatch, XSS mitigation, and alert modes."""
+
+import os
+import pytest
+from unittest.mock import patch, MagicMock
+from src.notifier import EmailNotifier
+from src.evaluator import PropertyEvaluator
+
+
+class TestEmailNotifier:
+    """Tests email card formatting, Resend dispatch, and XSS sanitization."""
+
+    @patch("requests.post")
+    def test_resend_api_success_dispatch(self, mock_post, base_config, sample_raw_house):
+        # Arrange
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_post.return_value = mock_response
+
+        notifier = EmailNotifier(api_key="re_test_key_123", recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+        prop = evaluator.evaluate(sample_raw_house)
+
+        # Act
+        success = notifier.dispatch_alert([prop], alert_mode="listing")
+
+        # Assert
+        assert success is True
+        assert mock_post.called
+        call_args, call_kwargs = mock_post.call_args
+        assert call_args[0] == "https://api.resend.com/emails"
+        assert call_kwargs["headers"]["Authorization"] == "Bearer re_test_key_123"
+        assert call_kwargs["json"]["to"] == ["test@user.com"]
+        assert "Wantirna South" in call_kwargs["json"]["subject"]
+
+    @patch("requests.post")
+    def test_resend_api_multiple_comma_separated_recipients(self, mock_post, base_config, sample_raw_house):
+        # Arrange: Recipient string contains multiple comma-separated emails
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_post.return_value = mock_response
+
+        notifier = EmailNotifier(api_key="re_test_key_123", recipient_email="primary@user.com, partner@user.com ")
+        evaluator = PropertyEvaluator(base_config)
+        prop = evaluator.evaluate(sample_raw_house)
+
+        # Act
+        success = notifier.dispatch_alert([prop], alert_mode="listing")
+
+        # Assert: Correctly split into array of clean email strings
+        assert success is True
+        call_args, call_kwargs = mock_post.call_args
+        assert call_kwargs["json"]["to"] == ["primary@user.com", "partner@user.com"]
+
+    def test_local_preview_fallback_when_no_api_key(self, base_config, sample_raw_house, tmp_path):
+        # Arrange: No Resend API key configured
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+        prop = evaluator.evaluate(sample_raw_house)
+
+        # Act
+        with patch("os.getcwd", return_value=str(tmp_path)):
+            success = notifier.dispatch_alert([prop], alert_mode="listing")
+
+        # Assert: Writes local file without crashing
+        assert success is True
+        assert os.path.exists("last_email_preview.html")
+
+    def test_alert_mode_silence_zero_properties_skips_dispatch(self):
+        # Arrange: alert_mode is 'silence' and 0 matching properties
+        notifier = EmailNotifier(api_key="re_test_key_123", recipient_email="test@user.com")
+
+        # Act
+        with patch.object(notifier, "_send_email") as mock_send:
+            success = notifier.dispatch_alert([], alert_mode="silence")
+
+        # Assert: No email dispatched, returns True
+        assert success is True
+        mock_send.assert_not_called()
+
+    def test_alert_mode_heartbeat_zero_properties_sends_checkin(self):
+        # Arrange: alert_mode is 'heartbeat' and 0 matching properties
+        notifier = EmailNotifier(api_key="re_test_key_123", recipient_email="test@user.com")
+
+        # Act
+        with patch.object(notifier, "_send_email", return_value=True) as mock_send:
+            success = notifier.dispatch_alert([], alert_mode="heartbeat")
+
+        # Assert: Sends 1-line checkin email
+        assert success is True
+        assert mock_send.called
+        subject, html_content = mock_send.call_args[0]
+        assert "Heartbeat" in html_content or "0 New Matches Today" in subject
+
+    def test_xss_sanitization_in_property_card(self, base_config, sample_raw_house):
+        # Arrange: Malicious script tag injected into listing address and agency
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+
+        sample_raw_house.address = "<script>alert('XSS')</script> 12 Dangerous Way"
+        sample_raw_house.agency_name = "Agency <img src=x onerror=alert(1)>"
+        sample_raw_house.photo_url = 'https://images.com/pic.jpg" onerror="alert(2)'
+        sample_raw_house.listing_url = "javascript:alert(3)"
+        prop = evaluator.evaluate(sample_raw_house)
+
+        # Act
+        card_html = notifier._render_property_card(prop)
+
+        # Assert: Script tag and unescaped HTML characters MUST be escaped
+        assert "<script>" not in card_html
+        assert "&lt;script&gt;alert(&#x27;XSS&#x27;)&lt;/script&gt;" in card_html
+        assert "<img src=x" not in card_html
+        assert "&lt;img src=x onerror=alert(1)&gt;" in card_html
+        assert 'onerror="alert(2)' not in card_html
+        assert "javascript:alert(3)" not in card_html
+
+    def test_frontage_estimation_badge_rendering(self, base_config, sample_raw_house):
+        # Arrange
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+
+        # Act 1: Verified frontage
+        sample_raw_house.is_frontage_estimated = False
+        prop_verified = evaluator.evaluate(sample_raw_house)
+        card_verified = notifier._render_property_card(prop_verified)
+
+        # Act 2: Estimated frontage
+        sample_raw_house.is_frontage_estimated = True
+        prop_est = evaluator.evaluate(sample_raw_house)
+        card_est = notifier._render_property_card(prop_est)
+
+        # Assert
+        assert "(Verified)" in card_verified
+        assert "(Est.)" in card_est
+
+    def test_facing_direction_rendered_in_card(self, base_config, sample_raw_house):
+        # Arrange
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+
+        # Act 1: Explicit facing direction
+        sample_raw_house.facing_direction = "North"
+        prop = evaluator.evaluate(sample_raw_house)
+        card_html = notifier._render_property_card(prop)
+
+        # Assert 1
+        assert "Facing" in card_html
+        assert "North" in card_html
+
+        # Act 2: Unspecified facing direction
+        sample_raw_house.facing_direction = None
+        prop_unspecified = evaluator.evaluate(sample_raw_house)
+        card_unspecified = notifier._render_property_card(prop_unspecified)
+
+        # Assert 2
+        assert "Unspecified" in card_unspecified

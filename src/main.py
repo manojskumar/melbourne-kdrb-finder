@@ -1,0 +1,157 @@
+"""Main orchestration pipeline for Melbourne SE KDRB Property Finder."""
+
+import os
+import sys
+from pathlib import Path
+
+# Ensure repository root is on sys.path for direct script and module execution
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import json
+import argparse
+import logging
+from datetime import datetime, timezone
+from src.fetcher import DomainFetcher
+from src.evaluator import PropertyEvaluator
+from src.notifier import EmailNotifier
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("kdrb_scanner")
+
+
+def load_json(filepath: str, default=None):
+    if os.path.exists(filepath):
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            logger.warning(f"Failed to read {filepath}: {e}")
+    return default if default is not None else {}
+
+
+def save_json(filepath: str, data):
+    """Atomically persists JSON data to prevent file corruption upon interruption."""
+    tmp_path = f"{filepath}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, filepath)
+    except Exception as e:
+        logger.error(f"Failed to save {filepath}: {e}")
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Melbourne SE KDRB Property Alert Scanner")
+    parser.add_argument("--config", default="config.json", help="Path to configuration file")
+    parser.add_argument("--state", default="seen_listings.json", help="Path to seen listings database")
+    parser.add_argument("--test", action="store_true", help="Run in test mode without committing state")
+    args = parser.parse_args()
+
+    logger.info("Initializing Melbourne SE KDRB Scanner pipeline...")
+
+    config = load_json(args.config)
+    if not config:
+        logger.error(f"Configuration file {args.config} could not be loaded. Exiting.")
+        return
+
+    seen_db = load_json(args.state, default={})
+    initial_seen_ids = set(seen_db.keys())
+
+    fetcher = DomainFetcher()
+    evaluator = PropertyEvaluator(config)
+    notifier = EmailNotifier()
+
+    suburbs = config.get("suburbs", [])
+    prop_types = config.get("property_types", ["house", "land"])
+    min_price = float(config.get("min_price", 500000))
+    max_price = float(config.get("max_price", 1100000))
+    min_land_size = float(config.get("min_land_size", 650))
+    alert_mode = config.get("alert_mode", "listing")
+
+    all_raw_listings = []
+
+    # 1. Ingestion Phase
+    logger.info(f"Scanning {len(suburbs)} prioritized South East Melbourne suburbs...")
+    for sub in suburbs:
+        name = sub["name"]
+        postcode = sub["postcode"]
+        listings = fetcher.fetch_suburb_listings(
+            suburb=name,
+            postcode=postcode,
+            property_types=prop_types,
+            min_price=min_price,
+            max_price=max_price * 1.1,
+            min_land_size=min_land_size,
+        )
+        logger.info(f"Retrieved {len(listings)} raw candidates from {name} ({postcode}).")
+        all_raw_listings.extend(listings)
+
+    # In-run deduplication by listing ID across overlapping suburb queries
+    unique_raw_map = {}
+    for r in all_raw_listings:
+        if r.id not in unique_raw_map:
+            unique_raw_map[r.id] = r
+    all_raw_listings = list(unique_raw_map.values())
+
+    # 2. Evaluation & 100% Precision Gatekeeper Phase
+    logger.info(f"Evaluating {len(all_raw_listings)} unique raw listings against strict criteria...")
+    qualified_properties = []
+    brand_new_count = 0
+
+    for raw in all_raw_listings:
+        evaluated = evaluator.evaluate(raw)
+        if evaluated.passes_gate:
+            qualified_properties.append(evaluated)
+            if raw.id not in initial_seen_ids:
+                brand_new_count += 1
+                seen_db[raw.id] = {
+                    "first_seen": datetime.now(timezone.utc).isoformat(),
+                    "address": raw.address,
+                    "suburb": raw.suburb,
+                    "price": raw.price_display,
+                    "land_size": raw.land_size_sqm,
+                }
+        else:
+            logger.debug(f"Dropped {raw.address}: {evaluated.gate_failure_reasons}")
+
+    logger.info(
+        f"Evaluation complete. {len(qualified_properties)} properties passed 100% precision gate ({brand_new_count} brand new)."
+    )
+
+    # Sort properties by Confidence Score descending
+    qualified_properties.sort(key=lambda p: p.confidence_score, reverse=True)
+
+    # 3. Notification Phase
+    if alert_mode in ["heartbeat", "silence"]:
+        # Only dispatch properties that were NOT seen before this run
+        dispatch_list = [p for p in qualified_properties if p.listing.id not in initial_seen_ids]
+    else:  # "listing" mode - dispatch all active stock matching criteria
+        dispatch_list = qualified_properties
+
+    logger.info(f"Dispatching alerts in '{alert_mode}' mode for {len(dispatch_list)} properties...")
+    success = notifier.dispatch_alert(
+        properties=dispatch_list,
+        alert_mode=alert_mode,
+        is_test_run=args.test,
+    )
+
+    # 4. State Persistence Phase
+    if not args.test and success:
+        save_json(args.state, seen_db)
+        logger.info(f"Updated seen listings state saved to {args.state}.")
+
+    logger.info("Melbourne SE KDRB Scanner run finished successfully.")
+
+
+if __name__ == "__main__":
+    main()

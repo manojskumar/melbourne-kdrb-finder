@@ -1,0 +1,49 @@
+name: Daily Melbourne KDRB & Vacant Lot Alert (6:00 AM AEDT)
+
+on:
+  schedule:
+    # 19:00 UTC corresponds to 06:00 AM AEDT (Melbourne Daylight Time UTC+11)
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scan-and-alert:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Execute KDRB Property Scanner
+        env:
+          DOMAIN_API_KEY: ${{ secrets.DOMAIN_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+        run: |
+          python -m src.main --config config.json --state seen_listings.json
+
+      - name: Commit Updated Seen Listings Database
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add seen_listings.json || true
+          git commit -m "chore(db): update seen listings [skip ci]" || echo "No state changes to commit"
+          git pull --rebase origin main || true
+          git push origin main || echo "Nothing to push"

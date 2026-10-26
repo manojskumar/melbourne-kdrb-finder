@@ -1,0 +1,329 @@
+"""Unit tests for DomainFetcher and ingestion regex parsing logic."""
+
+import pytest
+from unittest.mock import patch, MagicMock
+from src.fetcher import DomainFetcher
+
+
+class TestFetcherNormalization:
+    """Tests address parsing, price extraction, and dimensions heuristics."""
+
+    @pytest.mark.parametrize(
+        "address_input, expected_num, expected_street",
+        [
+            ("18 Sovereign Way, Wantirna South VIC 3152", "18", "Sovereign Way"),
+            ("8A Cathies Lane, Wantirna South", "8A", "Cathies Lane"),
+            ("2/14 Carrington Drive, Lysterfield", "2/14", "Carrington Drive"),
+            ("Lot 102 Highvale Road", "Lot 102", "Highvale Road"),
+            ("Address in Glen Waverley", None, "Address in Glen Waverley"),
+            ("", None, ""),
+        ],
+    )
+    def test_parse_address_components(self, address_input, expected_num, expected_street):
+        # Arrange
+        fetcher = DomainFetcher()
+
+        # Act
+        num, street = fetcher._parse_address_components(address_input)
+
+        # Assert
+        assert num == expected_num
+        assert street == expected_street
+
+    @pytest.mark.parametrize(
+        "price_str, expected_min, expected_max",
+        [
+            ("$980,000 - $1,050,000", 980000.0, 1050000.0),
+            ("$950k - $1.05m", 950000.0, 1050000.0),
+            ("$1,100,000", 1100000.0, 1100000.0),
+            ("$1.15M", 1150000.0, 1150000.0),
+            ("Auction this Saturday", None, None),
+            ("Auction Saturday 14th Oct at 11:30am", None, None),
+            ("Contact Agent for Guide", None, None),
+            ("Expressions of Interest", None, None),
+            ("", None, None),
+            ("Unparseable text with no numbers", None, None),
+        ],
+    )
+    def test_extract_price_range(self, price_str, expected_min, expected_max):
+        # Arrange
+        fetcher = DomainFetcher()
+
+        # Act
+        p_min, p_max = fetcher._extract_price_range(price_str)
+
+        # Assert
+        assert p_min == expected_min
+        assert p_max == expected_max
+
+    @pytest.mark.parametrize(
+        "desc_text, expected_size",
+        [
+            ("Huge rectangular block of 765sqm with wide frontage.", 765.0),
+            ("Prime 720m2 allotment ready for your dream home.", 720.0),
+            ("Approx 850 sqm parcel in prestigious pocket.", 850.0),
+            ("Beautiful home with no land size stated.", None),
+            ("", None),
+        ],
+    )
+    def test_extract_land_size_from_text(self, desc_text, expected_size):
+        # Arrange
+        fetcher = DomainFetcher()
+
+        # Act
+        size = fetcher._extract_land_size_from_text(desc_text)
+
+        # Assert
+        assert size == expected_size
+
+    def test_extract_dimensions_verified_text(self):
+        # Arrange: Text explicitly states 17.5m frontage and 42m depth
+        fetcher = DomainFetcher()
+        text = "Wide 17.5m frontage and 42m depth on a flat regular allotment."
+
+        # Act
+        frontage, depth, is_rect, is_est = fetcher._extract_dimensions(text, land_size=735.0)
+
+        # Assert
+        assert frontage == 17.5
+        assert depth == 42.0
+        assert is_rect is True
+        assert is_est is False
+
+    def test_extract_dimensions_synthetic_fallback(self):
+        # Arrange: Missing dimensions in text, but land size is 720sqm
+        fetcher = DomainFetcher()
+        text = "Lovely land with no explicit dimensions listed in text."
+
+        # Act
+        frontage, depth, is_rect, is_est = fetcher._extract_dimensions(text, land_size=720.0)
+
+        # Assert
+        assert frontage is not None
+        assert depth is not None
+        assert is_rect is True
+        assert is_est is True  # Must be explicitly marked as estimated
+
+    def test_irregular_lot_detection(self):
+        # Arrange: Text contains irregular or battle-axe keywords
+        fetcher = DomainFetcher()
+        text = "Private rear battle-axe allotment of 800sqm with long driveway."
+
+        # Act
+        _, _, is_rect, _ = fetcher._extract_dimensions(text, land_size=800.0)
+
+        # Assert
+        assert is_rect is False
+
+    @pytest.mark.parametrize(
+        "text_input, expected_direction",
+        [
+            ("Exceptional north-facing rectangular allotment in high demand.", "North"),
+            ("Stunning home with a northerly aspect and bright backyard.", "North"),
+            ("Entrance facing the north with wide street frontage.", "North"),
+            ("Stunning home with a northerly rear yard for entertaining.", "North Rear"),
+            ("North-facing rear allotment capturing all-day sun.", "North Rear"),
+            ("North facing backyard with established fruit trees.", "North Rear"),
+            ("Rear yard faces north under ResCode solar requirements.", "North Rear"),
+            ("Prime east facing allotment ready for development.", "East"),
+            ("Easterly orientation captures morning sun.", "East"),
+            ("West-facing rear yard with sunset views.", "West"),
+            ("South facing frontage with wide driveway.", "South"),
+            ("Standard rectangular property without orientation details.", None),
+            ("", None),
+        ],
+    )
+    def test_extract_facing_direction(self, text_input, expected_direction):
+        # Arrange
+        fetcher = DomainFetcher()
+
+        # Act
+        direction = fetcher._extract_facing_direction(text_input)
+
+        # Assert
+        assert direction == expected_direction
+
+
+class TestDomainApiIntegrationMocks:
+    """Tests Domain API response parsing and graceful error degradation."""
+
+    @patch("requests.post")
+    def test_domain_api_success_200(self, mock_post):
+        # Arrange
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = [
+            {
+                "type": "PropertyListing",
+                "listing": {
+                    "id": 998877,
+                    "headline": "Grand French Provincial Site",
+                    "summaryDescription": "Flat 780sqm parcel with 18m frontage. Perfect rectangular lot.",
+                    "propertyDetails": {
+                        "displayableAddress": "10 Harcrest Boulevard, Wantirna South",
+                        "propertyType": "House",
+                        "landArea": 780.0,
+                    },
+                    "priceDetails": {
+                        "displayPrice": "$990,000 - $1,050,000",
+                    },
+                    "saleMode": "Buy",
+                    "status": "Available",
+                    "advertiser": {
+                        "name": "Ray White Wantirna",
+                    },
+                    "media": [
+                        {"category": "Image", "url": "https://images.domain.com/sample.jpg"}
+                    ],
+                    "dateListed": "2026-10-25",
+                },
+            }
+        ]
+        mock_post.return_value = mock_response
+
+        fetcher = DomainFetcher(api_key="test-api-key")
+
+        # Act
+        listings = fetcher.fetch_suburb_listings(
+            suburb="Wantirna South",
+            postcode="3152",
+            property_types=["house", "land"],
+            min_price=500000.0,
+            max_price=1100000.0,
+            min_land_size=650.0,
+        )
+
+        # Assert
+        assert len(listings) == 1
+        listing = listings[0]
+        assert listing.id == "998877"
+        assert listing.address == "10 Harcrest Boulevard, Wantirna South"
+        assert listing.land_size_sqm == 780.0
+        assert listing.price_min == 990000.0
+        assert listing.price_max == 1050000.0
+        assert listing.agency_name == "Ray White Wantirna"
+        assert listing.is_rectangular is True
+
+    @patch("requests.post")
+    def test_domain_api_failure_fallback_to_sample(self, mock_post):
+        # Arrange: Domain API returns HTTP 500 error
+        mock_response = MagicMock()
+        mock_response.status_code = 500
+        mock_response.text = "Internal Server Error"
+        mock_post.return_value = mock_response
+
+        fetcher = DomainFetcher(api_key="test-api-key")
+
+        # Act
+        listings = fetcher.fetch_suburb_listings(
+            suburb="Wantirna South",
+            postcode="3152",
+            property_types=["house", "land"],
+            min_price=500000.0,
+            max_price=1100000.0,
+            min_land_size=650.0,
+        )
+
+        # Assert: Should gracefully degrade to local syndication sample catalog
+        assert len(listings) > 0
+        assert any("Sovereign Way" in l.address for l in listings)
+
+    def test_domain_api_null_fields_resilience(self):
+        # Arrange: Domain JSON with null values across optional fields
+        fetcher = DomainFetcher()
+        raw_with_nulls = {
+            "type": "PropertyListing",
+            "listing": {
+                "id": 112233,
+                "headline": None,
+                "summaryDescription": None,
+                "description": None,
+                "propertyDetails": {
+                    "displayableAddress": None,
+                    "propertyType": None,
+                    "landArea": None,
+                },
+                "priceDetails": {
+                    "displayPrice": None,
+                    "priceFrom": None,
+                    "priceTo": None,
+                },
+                "saleMode": None,
+                "status": None,
+                "advertiser": None,
+                "media": None,
+            },
+        }
+
+        # Act: Normalizing listing with nulls should not raise exceptions
+        parsed = fetcher._normalize_domain_listing(raw_with_nulls, suburb="Wantirna South", postcode="3152")
+
+        # Assert: Successfully parsed with safe fallback defaults
+        assert parsed is not None
+        assert parsed.id == "112233"
+        assert parsed.price_display == "Contact Agent"
+        assert parsed.price_min is None
+        assert parsed.price_max is None
+        assert parsed.land_size_sqm is None
+        assert parsed.address == "Address in Wantirna South"
+        assert parsed.agency_name == "Local Real Estate"
+
+    def test_soi_price_revelation_contact_agent(self):
+        # Arrange: Domain JSON with displayPrice "Contact Agent" but structured price range
+        fetcher = DomainFetcher()
+        raw = {
+            "type": "PropertyListing",
+            "listing": {
+                "id": 445566,
+                "headline": "Prime Opportunity",
+                "propertyDetails": {
+                    "displayableAddress": "25 High Street, Wantirna South",
+                    "propertyType": "House",
+                    "landArea": 750.0,
+                },
+                "priceDetails": {
+                    "displayPrice": "Contact Agent",
+                    "priceFrom": 980000,
+                    "priceTo": 1050000,
+                },
+            },
+        }
+
+        # Act
+        parsed = fetcher._normalize_domain_listing(raw, suburb="Wantirna South", postcode="3152")
+
+        # Assert: Reveals internal agent SOI guide in price_display
+        assert parsed is not None
+        assert parsed.price_display == "Contact Agent (Guide: $980,000 - $1,050,000)"
+        assert parsed.price_min == 980000.0
+        assert parsed.price_max == 1050000.0
+
+    def test_soi_price_revelation_auction_single_price(self):
+        # Arrange: Domain JSON with displayPrice "Auction" and single internal price
+        fetcher = DomainFetcher()
+        raw = {
+            "type": "PropertyListing",
+            "listing": {
+                "id": 778899,
+                "headline": "Auction Site",
+                "propertyDetails": {
+                    "displayableAddress": "12 Ridge Road, Glen Waverley",
+                    "propertyType": "Land",
+                    "landArea": 700.0,
+                },
+                "priceDetails": {
+                    "displayPrice": "Auction",
+                    "price": 1050000,
+                },
+            },
+        }
+
+        # Act
+        parsed = fetcher._normalize_domain_listing(raw, suburb="Glen Waverley", postcode="3150")
+
+        # Assert: Reveals internal agent SOI guide for single price point
+        assert parsed is not None
+        assert parsed.price_display == "Auction (Guide: $1,050,000)"
+        assert parsed.price_min == 1050000.0
+        assert parsed.price_max == 1050000.0
+        assert parsed.sale_method == "Auction"
