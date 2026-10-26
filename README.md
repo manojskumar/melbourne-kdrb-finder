@@ -2,7 +2,7 @@
 
 [![Daily Alert Schedule](https://img.shields.io/badge/Schedule-6%3A00%20AM%20AEDT%20%2B%20Ad--Hoc-blue?style=flat-square&logo=githubactions)](https://github.com)
 [![ResCode Standard B29](https://img.shields.io/badge/ResCode-Clause%2055%20Garden%20Area-emerald?style=flat-square)](https://planning.vic.gov.au)
-[![Tests](https://img.shields.io/badge/Tests-140%2F140%20Passing-success?style=flat-square&logo=pytest)](https://docs.pytest.org)
+[![Tests](https://img.shields.io/badge/Tests-146%2F146%20Passing-success?style=flat-square&logo=pytest)](https://docs.pytest.org)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-orange?style=flat-square)](https://github.com)
 
 An automated property intelligence pipeline and valuation engine tailored for identifying knockdown-rebuild (KDRB) allotments and titled residential land across **South East Melbourne's premier family corridors** (Wantirna South, Glen Waverley, Wheelers Hill, Mount Waverley, Wantirna, Rowville, Lysterfield, Burwood East).

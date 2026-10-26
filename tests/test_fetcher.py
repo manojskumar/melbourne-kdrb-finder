@@ -204,15 +204,36 @@ class TestDomainApiIntegrationMocks:
         assert listing.agency_name == "Ray White Wantirna"
         assert listing.is_rectangular is True
 
+    @patch("requests.get")
     @patch("requests.post")
-    def test_domain_api_failure_fallback_to_sample(self, mock_post):
-        # Arrange: Domain API returns HTTP 500 error
-        mock_response = MagicMock()
-        mock_response.status_code = 500
-        mock_response.text = "Internal Server Error"
-        mock_post.return_value = mock_response
+    def test_domain_api_and_web_failure_returns_empty_by_default_without_fake_samples(self, mock_post, mock_get):
+        # Arrange: Domain API returns HTTP 500 and public web feed is unreachable
+        mock_post.return_value = MagicMock(status_code=500, text="Internal Server Error")
+        mock_get.return_value = MagicMock(status_code=403, text="Forbidden")
 
         fetcher = DomainFetcher(api_key="test-api-key")
+
+        # Act: Default production mode (allow_sample_fallback=False)
+        listings = fetcher.fetch_suburb_listings(
+            suburb="Wantirna South",
+            postcode="3152",
+            property_types=["house", "land"],
+            min_price=500000.0,
+            max_price=1100000.0,
+            min_land_size=650.0,
+        )
+
+        # Assert: Must NOT inject synthetic sample listings in production mode
+        assert listings == []
+
+    @patch("requests.get")
+    @patch("requests.post")
+    def test_domain_api_failure_allows_sample_fallback_only_when_explicit_demo_enabled(self, mock_post, mock_get):
+        # Arrange: Explicit --demo / allow_sample_fallback=True mode
+        mock_post.return_value = MagicMock(status_code=500, text="Internal Server Error")
+        mock_get.return_value = MagicMock(status_code=503, text="Offline")
+
+        fetcher = DomainFetcher(api_key="test-api-key", allow_sample_fallback=True)
 
         # Act
         listings = fetcher.fetch_suburb_listings(
@@ -224,7 +245,7 @@ class TestDomainApiIntegrationMocks:
             min_land_size=650.0,
         )
 
-        # Assert: Should gracefully degrade to local syndication sample catalog
+        # Assert: Explicit demo mode returns synthetic sample catalog
         assert len(listings) > 0
         assert any("Sovereign Way" in l.address for l in listings)
 
@@ -434,3 +455,82 @@ class TestDomainApiIntegrationMocks:
         assert "sample-" not in active.listing_url
 
         assert under_offer.status == "Under Offer"
+
+    @patch("requests.get")
+    def test_public_domain_web_feed_enriches_detail_page_when_search_card_lacks_description(self, mock_get):
+        """Verifies that when a search card in listingsMap lacks headline/description, the detail page __NEXT_DATA__ is fetched to extract verified frontage, depth, and orientation."""
+        import json
+
+        search_payload = {
+            "props": {
+                "pageProps": {
+                    "componentProps": {
+                        "listingsMap": {
+                            "201888777": {
+                                "id": 201888777,
+                                "listingModel": {
+                                    "id": 201888777,
+                                    "url": "/10-cathies-lane-wantirna-south-vic-3152-201888777",
+                                    "price": "$1,020,000",
+                                    "address": {
+                                        "street": "10 Cathies Lane",
+                                        "suburb": "WANTIRNA SOUTH",
+                                        "state": "VIC",
+                                        "postcode": "3152",
+                                    },
+                                    "features": {
+                                        "propertyType": "house",
+                                        "landSize": "760m²",
+                                    },
+                                    "tags": {"tagText": "Private Sale"},
+                                    "branding": {"agencyName": "Ray White Wantirna"},
+                                    "images": [{"url": "https://bucket-api.domain.com.au/v1/bucket/image/cathies.jpg"}],
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        detail_payload = {
+            "props": {
+                "pageProps": {
+                    "componentProps": {
+                        "headline": "Prime Rectangular KDRB Block in Cathies Lane",
+                        "description": [
+                            "Set on a flat 760sqm allotment with a wide 19.0m frontage and 40.0m depth.",
+                            "Boasting a prized north-facing rear yard ideal for a French Provincial build.",
+                        ],
+                    }
+                }
+            }
+        }
+
+        search_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(search_payload)}</script></head></html>'
+        detail_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(detail_payload)}</script></head></html>'
+
+        mock_get.side_effect = [
+            MagicMock(status_code=200, text=search_html),
+            MagicMock(status_code=200, text=detail_html),
+        ]
+
+        fetcher = DomainFetcher(api_key=None)
+        listings = fetcher.fetch_suburb_listings(
+            suburb="Wantirna South",
+            postcode="3152",
+            property_types=["house", "land"],
+            min_price=500000.0,
+            max_price=1100000.0,
+            min_land_size=650.0,
+        )
+
+        assert len(listings) == 1
+        item = listings[0]
+        assert item.title == "Prime Rectangular KDRB Block in Cathies Lane"
+        assert item.land_size_sqm == 760.0
+        assert item.estimated_frontage == 19.0
+        assert item.estimated_depth == 40.0
+        assert item.is_frontage_estimated is False
+        assert item.facing_direction == "North Rear"
+        assert item.photo_url == "https://bucket-api.domain.com.au/v1/bucket/image/cathies.jpg"

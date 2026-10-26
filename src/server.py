@@ -61,9 +61,18 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
         if "/" in str(state_path) or "\\" in str(state_path) or ".." in str(state_path):
             state_path = "seen_listings.json"
 
-        # Optionally persist updated config from UI before running ad-hoc scan
+        # Persist config to disk only when not in test_only mode (prevents dirty git working tree conflicts)
+        pipeline_kwargs = {
+            "config_path": config_path,
+            "state_path": state_path,
+            "is_test": is_test,
+            "is_adhoc": True,
+        }
         if isinstance(payload.get("config"), dict):
-            save_json(config_path, payload["config"])
+            if not is_test or payload.get("persist_config") is True:
+                save_json(config_path, payload["config"])
+            else:
+                pipeline_kwargs["config_override"] = payload["config"]
 
         # Apply optional local UI runtime keys (Resend / Domain / Recipient) for this execution
         env_overrides = {
@@ -78,12 +87,7 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
                 os.environ[k] = v
 
         try:
-            result = run_pipeline(
-                config_path=config_path,
-                state_path=state_path,
-                is_test=is_test,
-                is_adhoc=True,
-            )
+            result = run_pipeline(**pipeline_kwargs)
         finally:
             for k, old_val in prev_env.items():
                 if old_val is None:

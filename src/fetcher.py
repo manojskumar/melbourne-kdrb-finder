@@ -12,11 +12,16 @@ logger = logging.getLogger(__name__)
 
 
 class DomainFetcher:
-    """Fetches and normalizes listings from Domain Developer API or fallback feeds."""
+    """Fetches and normalizes listings from Domain Developer API or live public Domain.com.au web feeds."""
 
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None, allow_sample_fallback: Optional[bool] = None):
         self.api_key = api_key or os.getenv("DOMAIN_API_KEY")
         self.base_url = "https://api.domain.com.au/v1"
+        if allow_sample_fallback is not None:
+            self.allow_sample_fallback = bool(allow_sample_fallback)
+        else:
+            env_sample = os.getenv("KDRB_ALLOW_SAMPLE_FEED") or os.getenv("KDRB_FORCE_SAMPLE_FEED") or ""
+            self.allow_sample_fallback = env_sample.strip().lower() in ("1", "true", "yes")
 
     def fetch_suburb_listings(
         self,
@@ -26,8 +31,12 @@ class DomainFetcher:
         min_price: float,
         max_price: float,
         min_land_size: float = 650.0,
+        allow_sample_fallback: Optional[bool] = None,
     ) -> List[RawListing]:
         """Queries Domain API or live public Domain.com.au suburb feed for active listings."""
+        use_sample_fallback = (
+            self.allow_sample_fallback if allow_sample_fallback is None else bool(allow_sample_fallback)
+        )
         if self.api_key:
             endpoint = f"{self.base_url}/listings/residential/_search"
             headers = {
@@ -88,10 +97,16 @@ class DomainFetcher:
         if live_web_listings is not None:
             return live_web_listings
 
-        logger.warning(
-            f"Live Domain feed unreachable for {suburb} ({postcode}). Falling back to offline demo sample catalog."
+        if use_sample_fallback:
+            logger.warning(
+                f"Live Domain feed unreachable for {suburb} ({postcode}). Falling back to offline demo sample catalog (explicit demo mode)."
+            )
+            return self._generate_sample_listings(suburb, postcode, min_price, max_price, min_land_size)
+
+        logger.error(
+            f"Live Domain feed unreachable for {suburb} ({postcode}) and synthetic sample fallback is disabled. Returning 0 listings."
         )
-        return self._generate_sample_listings(suburb, postcode, min_price, max_price, min_land_size)
+        return []
 
     def _fetch_public_domain_web_listings(
         self,
@@ -124,8 +139,16 @@ class DomainFetcher:
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             ),
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
             "Accept-Language": "en-AU,en;q=0.9",
+            "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+            "Sec-Ch-Ua-Mobile": "?0",
+            "Sec-Ch-Ua-Platform": '"macOS"',
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-User": "?1",
+            "Upgrade-Insecure-Requests": "1",
         }
 
         try:
@@ -151,6 +174,7 @@ class DomainFetcher:
                 return None
 
             results: List[RawListing] = []
+            detail_fetches = 0
             for _, item in listings_map.items():
                 parsed = self._normalize_public_web_listing(
                     item=item,
@@ -159,8 +183,11 @@ class DomainFetcher:
                     min_price=min_price,
                     max_price=max_price,
                     min_land_size=min_land_size,
+                    headers=headers if detail_fetches < 8 else None,
                 )
                 if parsed:
+                    if headers and detail_fetches < 8:
+                        detail_fetches += 1
                     results.append(parsed)
 
             logger.info(f"Extracted {len(results)} live on-market listings from Domain web feed for {suburb}.")
@@ -168,6 +195,37 @@ class DomainFetcher:
         except Exception as e:
             logger.debug(f"Public Domain web fetch unavailable for {suburb}: {e}")
             return None
+
+    def _fetch_public_listing_detail_text(
+        self, listing_url: str, headers: Dict[str, str]
+    ) -> tuple:
+        """Fetches full headline and description from a Domain listing detail page when missing on search card."""
+        try:
+            resp = requests.get(listing_url, headers=headers, timeout=6)
+            if resp.status_code != 200:
+                return None, None
+            match = re.search(
+                r'<script\s+id="__NEXT_DATA__"\s+type="application/json"[^>]*>([\s\S]*?)</script>',
+                resp.text,
+                re.IGNORECASE,
+            )
+            if match:
+                data = json.loads(match.group(1))
+                page_props = data.get("props", {}).get("pageProps", {})
+                comp = page_props.get("componentProps") or page_props
+                headline = comp.get("headline")
+                raw_desc = comp.get("description")
+                if isinstance(raw_desc, list):
+                    desc = " ".join(str(p) for p in raw_desc if p)
+                elif isinstance(raw_desc, str):
+                    desc = raw_desc
+                else:
+                    desc = None
+                if headline or desc:
+                    return headline, desc
+        except Exception:
+            pass
+        return None, None
 
     def _normalize_public_web_listing(
         self,
@@ -177,6 +235,7 @@ class DomainFetcher:
         min_price: float,
         max_price: float,
         min_land_size: float,
+        headers: Optional[Dict[str, str]] = None,
     ) -> Optional[RawListing]:
         """Normalizes an entry from Domain's __NEXT_DATA__ listingsMap into RawListing."""
         try:
@@ -213,7 +272,8 @@ class DomainFetcher:
             land_size: Optional[float] = None
             if raw_land is not None:
                 try:
-                    val = float(raw_land)
+                    cleaned_land = re.sub(r"[^\d.]", "", str(raw_land))
+                    val = float(cleaned_land) if cleaned_land else 0.0
                     if val > 0:
                         land_unit = str(features.get("landUnit") or "m2").lower()
                         if land_unit in ("ha", "hectare", "hectares") and val < 50:
@@ -224,14 +284,13 @@ class DomainFetcher:
 
             tags = model.get("tags") or {}
             tag_text = str(tags.get("tagText") or "").strip()
-            headline = str(model.get("headline") or tag_text or f"Active Listing in {suburb}").strip()
-            desc = str(model.get("description") or model.get("summaryDescription") or headline)
 
-            if not land_size:
-                land_size = self._extract_land_size_from_text(f"{headline} {desc}")
-
-            frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(f"{headline} {desc}", land_size)
-            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+            raw_url = str(model.get("url") or f"/{listing_id}").strip()
+            listing_url = (
+                raw_url
+                if raw_url.startswith(("http://", "https://"))
+                else f"https://www.domain.com.au{raw_url if raw_url.startswith('/') else '/' + raw_url}"
+            )
 
             raw_type = str(
                 features.get("propertyType") or features.get("propertyTypeFormatted") or "house"
@@ -242,6 +301,32 @@ class DomainFetcher:
                 prop_type = "land"
             else:
                 prop_type = "house"
+
+            raw_headline = model.get("headline")
+            raw_desc = model.get("description") or model.get("summaryDescription")
+
+            combined_initial_status = f"{tag_text} {price_display} {raw_headline or ''}".lower()
+            is_initially_available = not any(
+                term in combined_initial_status
+                for term in ["under offer", "under contract", "deposit taken", "sold", "withdrawn"]
+            )
+
+            # Enrich from detail page when search card lacks headline & description
+            if not raw_headline and not raw_desc and headers and is_initially_available and prop_type in ("house", "land"):
+                det_headline, det_desc = self._fetch_public_listing_detail_text(listing_url, headers)
+                if det_headline:
+                    raw_headline = det_headline
+                if det_desc:
+                    raw_desc = det_desc
+
+            headline = str(raw_headline or tag_text or f"Active Listing in {suburb}").strip()
+            desc = str(raw_desc or headline)
+
+            if not land_size:
+                land_size = self._extract_land_size_from_text(f"{headline} {desc}")
+
+            frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(f"{headline} {desc}", land_size)
+            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
 
             combined_status_text = f"{tag_text} {price_display} {headline}".lower()
             status = "Available"
@@ -261,19 +346,14 @@ class DomainFetcher:
             branding = model.get("branding") or {}
             agency = str(branding.get("agencyName") or "Local Real Estate").strip()
 
-            images = model.get("images") or []
+            images = model.get("images") or model.get("media") or []
             photo_url = "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80"
             if isinstance(images, list) and images:
                 first_img = images[0]
                 if isinstance(first_img, str) and first_img.startswith(("http://", "https://")):
                     photo_url = first_img
-
-            raw_url = str(model.get("url") or f"/{listing_id}").strip()
-            listing_url = (
-                raw_url
-                if raw_url.startswith(("http://", "https://"))
-                else f"https://www.domain.com.au{raw_url if raw_url.startswith('/') else '/' + raw_url}"
-            )
+                elif isinstance(first_img, dict) and str(first_img.get("url") or "").startswith(("http://", "https://")):
+                    photo_url = str(first_img["url"])
 
             return RawListing(
                 id=listing_id,

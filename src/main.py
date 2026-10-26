@@ -90,13 +90,15 @@ def run_pipeline(
     state_path: str = "seen_listings.json",
     is_test: bool = False,
     is_adhoc: bool = False,
+    config_override: dict = None,
+    allow_sample_fallback: bool = None,
 ):
     """Executes the full KDRB ingestion, evaluation, notification, and persistence pipeline."""
     logger.info("Initializing Melbourne SE KDRB Scanner pipeline...")
     if is_adhoc:
         logger.info("Executing AD-HOC on-demand scheduler run (bypassing daily silence suppression)...")
 
-    config = load_json(config_path)
+    config = config_override if isinstance(config_override, dict) and config_override else load_json(config_path)
     if not config:
         logger.error(f"Configuration file {config_path} could not be loaded. Exiting.")
         return {
@@ -113,7 +115,7 @@ def run_pipeline(
     initial_seen_ids = set(seen_db.keys())
 
     recipient = os.getenv("RECIPIENT_EMAIL") or config.get("recipient_email") or ""
-    fetcher = DomainFetcher()
+    fetcher = DomainFetcher(allow_sample_fallback=allow_sample_fallback)
     evaluator = PropertyEvaluator(config)
     notifier = EmailNotifier(recipient_email=recipient)
 
@@ -158,7 +160,8 @@ def run_pipeline(
         evaluated = evaluator.evaluate(raw)
         if evaluated.passes_gate:
             qualified_properties.append(evaluated)
-            if raw.id not in initial_seen_ids:
+            is_synthetic_sample = "domain.com.au/sample-" in (raw.listing_url or "")
+            if raw.id not in initial_seen_ids and not is_synthetic_sample:
                 brand_new_count += 1
                 seen_db[raw.id] = {
                     "first_seen": datetime.now(timezone.utc).isoformat(),
@@ -240,15 +243,23 @@ def main():
         action="store_true",
         help="Run scheduler ad-hoc now (on-demand override bypassing daily silence suppression)",
     )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Explicitly allow synthetic sample listings fallback if live feeds are unreachable",
+    )
     args = parser.parse_args()
 
     is_adhoc = args.adhoc or os.getenv("ADHOC_RUN", "").strip().lower() in ("1", "true", "yes")
-    result = run_pipeline(
-        config_path=args.config,
-        state_path=args.state,
-        is_test=args.test,
-        is_adhoc=is_adhoc,
-    )
+    kwargs = {
+        "config_path": args.config,
+        "state_path": args.state,
+        "is_test": args.test,
+        "is_adhoc": is_adhoc,
+    }
+    if args.demo:
+        kwargs["allow_sample_fallback"] = True
+    result = run_pipeline(**kwargs)
     if os.getenv("GITHUB_ACTIONS", "").strip().lower() == "true" and result.get("status") != "success":
         logger.error(
             f"Exiting with code 1 in GitHub Actions due to pipeline error: {result.get('email_error') or result.get('message')}"

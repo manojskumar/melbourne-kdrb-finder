@@ -34,14 +34,20 @@ class Gatekeeper:
         min_price: float = 500000.0,
         max_price: float = 1100000.0,
         prefer_rectangular: bool = True,
+        min_frontage: float = 16.0,
+        min_depth: float = 36.0,
+        suburbs_map: Optional[Dict[str, SuburbConfig]] = None,
     ):
         self.min_land_size = min_land_size
         self.min_price = min_price
         self.max_price = max_price
         self.prefer_rectangular = prefer_rectangular
+        self.min_frontage = min_frontage
+        self.min_depth = min_depth
+        self.suburbs_map = suburbs_map or {}
 
     def validate(self, listing: RawListing) -> Tuple[bool, List[str]]:
-        """Validates all 5 strict criteria gates, returning (passes_gate, reasons)."""
+        """Validates all strict criteria gates, returning (passes_gate, reasons)."""
         reasons: List[str] = []
 
         # Gate 1: Strict Land Size Cutoff (> 650m²)
@@ -54,7 +60,7 @@ class Gatekeeper:
         if listing.status.lower() != "available":
             reasons.append(f"Listing status '{listing.status}' is not available for purchase")
 
-        # Gate 3: Budget Range
+        # Gate 3: Budget Range (including Benchmark Land Value guard for unpriced Auction / Contact Agent listings)
         price_eval = listing.price_min or listing.price_max or 0.0
         if price_eval != 0.0 and price_eval < self.min_price:
             reasons.append(
@@ -62,14 +68,32 @@ class Gatekeeper:
             )
         elif price_eval > self.max_price or (listing.price_max and listing.price_max > self.max_price * 1.1):
             reasons.append(f"Price {listing.price_display} exceeds budget cap of ${self.max_price:,.0f}")
+        elif listing.price_min is None and listing.price_max is None and listing.land_size_sqm:
+            suburb_conf = self.suburbs_map.get(listing.suburb.strip().lower())
+            if suburb_conf:
+                benchmark_land_val = listing.land_size_sqm * suburb_conf.benchmark_land_sqm
+                if benchmark_land_val > self.max_price * 1.1:
+                    reasons.append(
+                        f"Unpriced listing ({listing.price_display}) benchmark land value ${benchmark_land_val:,.0f} exceeds budget cap of ${self.max_price:,.0f}"
+                    )
 
         # Gate 4: Property Type
         if listing.property_type not in ["house", "land"]:
             reasons.append(f"Property type '{listing.property_type}' is not standalone house or land")
 
-        # Gate 5: Rectangular Allotment Requirement
+        # Gate 5: Rectangular Allotment & Custom Minimum Envelope Requirement
         if not listing.is_rectangular and self.prefer_rectangular:
             reasons.append("Lot geometry is irregular/battle-axe, failing rectangular envelope requirement")
+
+        if not listing.is_frontage_estimated:
+            if self.min_frontage > 16.0 and listing.estimated_frontage is not None and listing.estimated_frontage < self.min_frontage:
+                reasons.append(
+                    f"Verified frontage {listing.estimated_frontage}m is below configured minimum {self.min_frontage}m"
+                )
+            if self.min_depth > 36.0 and listing.estimated_depth is not None and listing.estimated_depth < self.min_depth:
+                reasons.append(
+                    f"Verified depth {listing.estimated_depth}m is below configured minimum {self.min_depth}m"
+                )
 
         return len(reasons) == 0, reasons
 
@@ -114,8 +138,15 @@ class ValuationService:
 class BuilderCompatibilityService:
     """SRP: Evaluates physical lot envelope against builder models and computes turnkey costs."""
 
-    def __init__(self, builder_models: List[BuilderModel]):
+    def __init__(
+        self,
+        builder_models: List[BuilderModel],
+        default_width: float = 16.0,
+        default_depth: float = 36.0,
+    ):
         self.builder_models = builder_models
+        self.default_width = default_width
+        self.default_depth = default_depth
 
     def check_compatibility(
         self,
@@ -125,8 +156,8 @@ class BuilderCompatibilityService:
     ) -> Tuple[List[BuilderCompatibility], Optional[BuilderCompatibility]]:
         """Tests frontage, depth, and 35% Garden Area requirement across all builder designs."""
         results: List[BuilderCompatibility] = []
-        lot_width = listing.estimated_frontage if listing.estimated_frontage is not None else 16.0
-        lot_depth = listing.estimated_depth if listing.estimated_depth is not None else 36.0
+        lot_width = listing.estimated_frontage if listing.estimated_frontage is not None else self.default_width
+        lot_depth = listing.estimated_depth if listing.estimated_depth is not None else self.default_depth
         land_area = listing.land_size_sqm or 650.0
 
         best_fit: Optional[BuilderCompatibility] = None
@@ -254,10 +285,12 @@ class ConfidenceScorer:
         max_price: float,
         localities: List[str],
         preferred_facing_direction: str = "North",
+        prefer_private_sale: bool = True,
     ):
         self.max_price = max_price
         self.localities = localities
         self.preferred_facing_direction = preferred_facing_direction
+        self.prefer_private_sale = prefer_private_sale
 
     def calculate_score(
         self,
@@ -270,7 +303,9 @@ class ConfidenceScorer:
         score = 0
 
         # 1. Sale Method (Max 15 pts)
-        if listing.sale_method == "Private Sale":
+        if not self.prefer_private_sale:
+            score += 15
+        elif listing.sale_method == "Private Sale":
             score += 15
         elif listing.sale_method == "Expressions of Interest":
             score += 12
@@ -358,6 +393,7 @@ class PropertyEvaluator:
         ]
 
         self.preferred_facing_direction = config.get("preferred_facing_direction", "North")
+        self.prefer_private_sale = bool(config.get("prefer_private_sale", True))
 
         # Domain service delegates
         self.gatekeeper = Gatekeeper(
@@ -365,18 +401,26 @@ class PropertyEvaluator:
             min_price=self.min_price,
             max_price=self.max_price,
             prefer_rectangular=self.config.get("prefer_rectangular_allotment", True),
+            min_frontage=self.min_frontage,
+            min_depth=self.min_depth,
+            suburbs_map=self.suburbs_map,
         )
         self.valuation_service = ValuationService(
             suburbs_map=self.suburbs_map,
             demolition_cost=self.demolition_cost,
             max_price=self.max_price,
         )
-        self.builder_service = BuilderCompatibilityService(builder_models=self.builder_models)
+        self.builder_service = BuilderCompatibilityService(
+            builder_models=self.builder_models,
+            default_width=self.min_frontage,
+            default_depth=self.min_depth,
+        )
         self.risk_analyzer = RiskAnalyzer(localities=self.localities)
         self.scorer = ConfidenceScorer(
             max_price=self.max_price,
             localities=self.localities,
             preferred_facing_direction=self.preferred_facing_direction,
+            prefer_private_sale=self.prefer_private_sale,
         )
 
     def evaluate(self, listing: RawListing) -> EvaluatedProperty:

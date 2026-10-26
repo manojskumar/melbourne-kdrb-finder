@@ -74,6 +74,9 @@ class EmailNotifier:
         self.last_error = None
         is_github_actions = os.getenv("GITHUB_ACTIONS", "").strip().lower() == "true"
 
+        # Always save local preview best-effort so localhost preview or CI artifact stays fresh
+        preview_ok = self._write_local_preview(html_content)
+
         if not self.api_key:
             if is_github_actions:
                 self.last_error = (
@@ -84,12 +87,9 @@ class EmailNotifier:
                 return False
 
             logger.warning(
-                "RESEND_API_KEY not configured. Writing email preview to 'last_email_preview.html' for local inspection."
+                "RESEND_API_KEY not configured. Wrote email preview to 'last_email_preview.html' for local inspection."
             )
-            return self._write_local_preview(html_content)
-
-        # Always save local preview best-effort so localhost preview link stays fresh
-        self._write_local_preview(html_content)
+            return preview_ok
 
         to_recipients = (
             [e.strip() for e in self.recipient_email.split(",") if e.strip()]

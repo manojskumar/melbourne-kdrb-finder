@@ -40,7 +40,7 @@
         <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
         Private Repository Security &amp; Credentials
       </h2>
-      <p class="text-xs text-slate-400 mb-4">Credentials are saved exclusively in your Mac browser's encrypted local storage. They never leave your machine.</p>
+      <p class="text-xs text-slate-400 mb-4">Credentials are saved exclusively in your browser's localStorage on this machine and are never committed to Git.</p>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
         <div>
@@ -235,7 +235,7 @@
   </div>
 
   <script>
-    // Load credentials from localStorage
+    // Load credentials from localStorage and sync local config.json on page load
     document.addEventListener("DOMContentLoaded", () => {
       document.getElementById("gh-owner").value = localStorage.getItem("kdrb_gh_owner") || "";
       document.getElementById("gh-repo").value = localStorage.getItem("kdrb_gh_repo") || "melbourne-kdrb-finder";
@@ -246,7 +246,61 @@
       if (resEl) resEl.value = localStorage.getItem("kdrb_resend_key") || "";
       const domEl = document.getElementById("domain-key");
       if (domEl) domEl.value = localStorage.getItem("kdrb_domain_key") || "";
+      loadLocalConfig();
     });
+
+    function applyConfigToForm(cfg) {
+      if (!cfg || typeof cfg !== "object") return;
+      document.getElementById("min-land").value = cfg.min_land_size || 650;
+      document.getElementById("max-price").value = cfg.max_price || 1100000;
+      updatePriceDisplay(cfg.max_price || 1100000);
+
+      if (cfg.alert_mode) {
+        const rad = document.querySelector(`input[name="alert_mode"][value="${cfg.alert_mode}"]`);
+        if (rad) rad.checked = true;
+      }
+
+      if (cfg.localities && Array.isArray(cfg.localities)) {
+        document.getElementById("localities").value = cfg.localities.join(", ");
+      }
+
+      if (cfg.preferred_facing_direction) {
+        document.getElementById("facing-direction").value = cfg.preferred_facing_direction;
+      }
+
+      if (cfg.suburbs && Array.isArray(cfg.suburbs)) {
+        const activeSuburbs = new Set(cfg.suburbs.map(s => s.name));
+        document.querySelectorAll('input[name="suburb"]').forEach(el => {
+          el.checked = activeSuburbs.has(el.value);
+        });
+      }
+
+      if (cfg.property_types && Array.isArray(cfg.property_types)) {
+        document.getElementById("type-house").checked = cfg.property_types.includes("house");
+        document.getElementById("type-land").checked = cfg.property_types.includes("land");
+      }
+
+      if (typeof cfg.prefer_private_sale === "boolean") {
+        document.getElementById("pref-private").checked = cfg.prefer_private_sale;
+      }
+
+      if (cfg.recipient_email) {
+        const recEl = document.getElementById("recipient-email");
+        if (recEl) recEl.value = cfg.recipient_email;
+      }
+    }
+
+    async function loadLocalConfig() {
+      try {
+        const res = await fetch("/config.json", { cache: "no-store" });
+        if (res && res.status === 200) {
+          const cfg = await res.json();
+          applyConfigToForm(cfg);
+        }
+      } catch (_) {
+        // Ignore when opened outside local server
+      }
+    }
 
     function updatePriceDisplay(val) {
       document.getElementById("price-display").innerText = "$" + Number(val).toLocaleString();
@@ -411,44 +465,6 @@
       }
     }
 
-    async function triggerImmediateScan() {
-      const { owner, repo, token } = saveCredentials();
-      if (!owner || !repo || !token) {
-        showStatus("⚠️ Please provide GitHub credentials first.", "error");
-        return;
-      }
-
-      const saved = await saveToGitHub();
-      if (!saved) {
-        showStatus("⚠️ Scan aborted because configuration could not be saved to repository.", "error");
-        return;
-      }
-
-      showStatus("Triggering immediate GitHub Actions workflow scan...", "success");
-      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/daily_alert.yml/dispatches`;
-
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Accept": "application/vnd.github.v3+json",
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({ ref: "main" })
-        });
-
-        if (res.status === 204) {
-          showStatus("🚀 <strong>Workflow Dispatched!</strong> GitHub Actions is now scanning listings. Check your email inbox in ~2 minutes.", "success");
-        } else {
-          const err = await res.json().catch(() => ({ message: "Unknown error" }));
-          showStatus(`❌ Workflow Dispatch Failed (${res.status}): ${escapeHtml(err.message)}`, "error");
-        }
-      } catch (e) {
-        showStatus(`❌ Network error triggering workflow: ${escapeHtml(e.message)}`, "error");
-      }
-    }
-
     async function runAdhocSchedulerNow() {
       const btn = document.getElementById("btn-run-adhoc");
       const originalHtml = btn ? btn.innerHTML : "";
@@ -572,46 +588,7 @@
           const data = await res.json();
           const decoded = decodeURIComponent(escape(atob(data.content)));
           const cfg = JSON.parse(decoded);
-
-          // Populate form
-          document.getElementById("min-land").value = cfg.min_land_size || 650;
-          document.getElementById("max-price").value = cfg.max_price || 1100000;
-          updatePriceDisplay(cfg.max_price || 1100000);
-
-          if (cfg.alert_mode) {
-            const rad = document.querySelector(`input[name="alert_mode"][value="${cfg.alert_mode}"]`);
-            if (rad) rad.checked = true;
-          }
-
-          if (cfg.localities) {
-            document.getElementById("localities").value = cfg.localities.join(", ");
-          }
-
-          if (cfg.preferred_facing_direction) {
-            document.getElementById("facing-direction").value = cfg.preferred_facing_direction;
-          }
-
-          if (cfg.suburbs && Array.isArray(cfg.suburbs)) {
-            const activeSuburbs = new Set(cfg.suburbs.map(s => s.name));
-            document.querySelectorAll('input[name="suburb"]').forEach(el => {
-              el.checked = activeSuburbs.has(el.value);
-            });
-          }
-
-          if (cfg.property_types && Array.isArray(cfg.property_types)) {
-            document.getElementById("type-house").checked = cfg.property_types.includes("house");
-            document.getElementById("type-land").checked = cfg.property_types.includes("land");
-          }
-
-          if (typeof cfg.prefer_private_sale === "boolean") {
-            document.getElementById("pref-private").checked = cfg.prefer_private_sale;
-          }
-
-          if (cfg.recipient_email) {
-            const recEl = document.getElementById("recipient-email");
-            if (recEl) recEl.value = cfg.recipient_email;
-          }
-
+          applyConfigToForm(cfg);
           showStatus("✅ Loaded latest configuration from repository.", "success");
         } else {
           showStatus(`❌ Could not load config (${res.status}).`, "error");

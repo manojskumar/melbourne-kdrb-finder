@@ -494,3 +494,50 @@ class TestRiskAdjustersAndScoring:
         # Assert: North Rear gets bonus, Front North does not when strict "North Rear" preferred
         assert any("Orientation: North Rear-Facing Allotment (+10 pts bonus)" in flag for flag in rear_result.flags)
         assert not any("Orientation: North-Facing Allotment (+10 pts bonus)" in flag for flag in front_result.flags)
+
+    def test_unpriced_auction_rejected_when_benchmark_land_value_exceeds_budget(self, base_config, sample_raw_house):
+        """PO-2 Regression test: Unpriced 'Auction' / 'Contact Agent' listings whose suburb benchmark land value exceeds max_price * 1.1 must be rejected by Gatekeeper."""
+        evaluator = PropertyEvaluator(base_config)
+        sample_raw_house.suburb = "Glen Waverley"  # $1,650/m² benchmark
+        sample_raw_house.land_size_sqm = 880.0     # Benchmark land value = $1,452,000 (> $1.1M * 1.1 = $1.21M)
+        sample_raw_house.price_display = "Auction"
+        sample_raw_house.price_min = None
+        sample_raw_house.price_max = None
+
+        result = evaluator.evaluate(sample_raw_house)
+
+        assert result.passes_gate is False
+        assert any("benchmark land value $1,452,000 exceeds budget cap" in r for r in result.gate_failure_reasons)
+
+    def test_prefer_private_sale_toggle_controls_auction_scoring(self, base_config, sample_raw_house):
+        """PO-3 Regression test: Unchecking 'prefer_private_sale' in UI removes the -10pt Auction penalty."""
+        sample_raw_house.sale_method = "Auction"
+        sample_raw_house.facing_direction = None
+
+        # 1. Default prefer_private_sale=True -> Auction gets 5 pts
+        base_config["prefer_private_sale"] = True
+        eval_prefer_priv = PropertyEvaluator(base_config)
+        score_with_penalty = eval_prefer_priv.evaluate(sample_raw_house).confidence_score
+
+        # 2. prefer_private_sale=False -> Auction gets full 15 pts (+10 pts higher)
+        base_config["prefer_private_sale"] = False
+        eval_no_pref = PropertyEvaluator(base_config)
+        score_without_penalty = eval_no_pref.evaluate(sample_raw_house).confidence_score
+
+        assert score_without_penalty == min(100, score_with_penalty + 10)
+
+    def test_custom_min_frontage_and_depth_gatekeeper_enforcement(self, base_config, sample_raw_house):
+        """PO-2/PO-3 Regression test: Custom min_frontage_meters / min_depth_meters (>16m / >36m) in config are enforced by Gatekeeper."""
+        base_config["min_frontage_meters"] = 18.5
+        base_config["min_depth_meters"] = 42.0
+        evaluator = PropertyEvaluator(base_config)
+
+        sample_raw_house.estimated_frontage = 17.8
+        sample_raw_house.estimated_depth = 40.0
+        sample_raw_house.is_frontage_estimated = False
+
+        result = evaluator.evaluate(sample_raw_house)
+
+        assert result.passes_gate is False
+        assert any("Verified frontage 17.8m is below configured minimum 18.5m" in r for r in result.gate_failure_reasons)
+        assert any("Verified depth 40.0m is below configured minimum 42.0m" in r for r in result.gate_failure_reasons)

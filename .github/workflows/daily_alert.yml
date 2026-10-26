@@ -40,6 +40,15 @@ jobs:
         run: |
           python -m src.main --config config.json --state seen_listings.json
 
+      - name: Upload Email Digest Preview Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kdrb-email-digest-preview
+          path: last_email_preview.html
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Commit Updated Seen Listings Database
         run: |
           git config --global user.name "github-actions[bot]"

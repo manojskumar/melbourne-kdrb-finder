@@ -354,9 +354,42 @@ class TestUIAdhocButtonAndSecurity:
         assert "adhoc_mode" not in workflow_content
 
     def test_server_post_run_adhoc_full_e2e_unmocked_pipeline(self, tmp_path, sample_config):
-        """Executes a full, unmocked POST /api/run-adhoc through KDRBPortalRequestHandler -> run_pipeline -> DomainFetcher -> PropertyEvaluator -> EmailNotifier."""
+        """Executes a full POST /api/run-adhoc through KDRBPortalRequestHandler -> run_pipeline -> DomainFetcher (live __NEXT_DATA__ feed) -> PropertyEvaluator -> EmailNotifier, and verifies test_only=True does not overwrite config.json on disk."""
         cfg_data = json.loads(sample_config.read_text(encoding="utf-8"))
-        body_bytes = json.dumps({"config": cfg_data, "test_only": True}).encode("utf-8")
+        # Modify in-memory config sent in POST payload to verify disk config.json is NOT overwritten in test_only mode
+        modified_cfg = dict(cfg_data, max_price=1150000)
+        body_bytes = json.dumps({"config": modified_cfg, "test_only": True}).encode("utf-8")
+
+        next_data_payload = {
+            "props": {
+                "pageProps": {
+                    "componentProps": {
+                        "listingsMap": {
+                            "201999111": {
+                                "id": 201999111,
+                                "listingModel": {
+                                    "id": 201999111,
+                                    "url": "/24-harcrest-boulevard-wantirna-south-vic-3152-201999111",
+                                    "price": "$990,000 - $1,050,000",
+                                    "headline": "North-Facing 780sqm Rectangular Block in Harcrest Estate with 18m Frontage",
+                                    "address": {
+                                        "street": "24 Harcrest Boulevard",
+                                        "suburb": "WANTIRNA SOUTH",
+                                        "state": "VIC",
+                                        "postcode": "3152",
+                                    },
+                                    "features": {"propertyType": "house", "landSize": 780},
+                                    "tags": {"tagText": "Private Sale"},
+                                    "branding": {"agencyName": "Barry Plant Wantirna"},
+                                    "images": ["https://bucket-api.domain.com.au/v1/bucket/image/live1.jpg"],
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        live_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(next_data_payload)}</script></head></html>'
 
         handler = KDRBPortalRequestHandler.__new__(KDRBPortalRequestHandler)
         handler.path = "/api/run-adhoc"
@@ -369,20 +402,49 @@ class TestUIAdhocButtonAndSecurity:
         handler.send_header = lambda k, v: handler.ResponseHeaders.__setitem__(k, v)
         handler.end_headers = lambda: None
 
-        with patch("os.getcwd", return_value=str(tmp_path)), patch.dict(
-            "os.environ", {"DOMAIN_API_KEY": "", "RESEND_API_KEY": ""}, clear=False
-        ):
+        with patch("os.getcwd", return_value=str(tmp_path)), patch(
+            "src.fetcher.requests.get", return_value=MagicMock(status_code=200, text=live_html)
+        ), patch.dict("os.environ", {"DOMAIN_API_KEY": "", "RESEND_API_KEY": ""}, clear=False):
             handler.do_POST()
 
         assert handler.Status == 200
         payload = json.loads(handler.wfile.getvalue().decode("utf-8"))
         assert payload["status"] == "success"
         assert payload["adhoc"] is True
-        assert payload["qualified_count"] >= 1
+        assert payload["qualified_count"] == 1
+        assert payload["is_sample_feed"] is False
         assert payload["preview_url"] == "last_email_preview.html"
+        # Verify test_only=True did NOT overwrite config.json on disk (remains 1100000, not 1150000)
+        assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["max_price"] == 1100000
         preview_file = tmp_path / "last_email_preview.html"
         assert preview_file.exists()
-        assert "Melbourne SE KDRB" in preview_file.read_text(encoding="utf-8")
+        preview_html = preview_file.read_text(encoding="utf-8")
+        assert "24 Harcrest Boulevard" in preview_html
+        assert "Live Market Feed Active" in preview_html
+
+    def test_synthetic_sample_listings_never_pollute_seen_listings_db(self, tmp_path, sample_config, sample_qualified_listing):
+        """PO-1 Regression test: Synthetic sample listings (domain.com.au/sample-*) must never be persisted to seen_listings.json, and repo seen_listings.json must be free of fake IDs."""
+        repo_seen_path = Path(__file__).resolve().parent.parent / "seen_listings.json"
+        repo_seen_data = json.loads(repo_seen_path.read_text(encoding="utf-8"))
+        for fake_id in ("ws-101", "ws-102", "gw-201", "wh-301", "row-401", "wan-501", "lys-601"):
+            assert fake_id not in repo_seen_data
+
+        state_path = tmp_path / "seen_listings.json"
+        sample_qualified_listing.id = "ws-101"
+        sample_qualified_listing.listing_url = "https://www.domain.com.au/sample-ws-101"
+
+        with patch("src.main.DomainFetcher.fetch_suburb_listings", return_value=[sample_qualified_listing]), patch(
+            "src.main.EmailNotifier.dispatch_alert", return_value=True
+        ):
+            run_pipeline(
+                config_path=str(sample_config),
+                state_path=str(state_path),
+                is_test=False,
+                is_adhoc=True,
+            )
+
+        saved_db = json.loads(state_path.read_text(encoding="utf-8"))
+        assert "ws-101" not in saved_db
 
 
 class TestUIJavaScriptRuntimeExecution:
@@ -489,39 +551,77 @@ class TestUIJavaScriptRuntimeExecution:
         assert proc.returncode == 0, f"Node JS execution failed: {proc.stderr}"
         return json.loads(proc.stdout.strip())
 
-    def test_js_save_and_run_test_scan_button_succeeds_without_422(self):
-        """Clicks 'Save & Run Test Scan Now' (triggerImmediateScan) and verifies 0 HTTP 422 errors."""
+    def test_js_save_to_github_and_sync_from_github_roundtrip(self):
+        """Tests Button 1 (saveToGitHub), Fetch From Repo (syncFromGitHub), and auto-load (loadLocalConfig) in Node.js."""
         result = self._run_js_scenario(
             """
+            Elements["recipient-email"] = { value: "owner@example.com" };
+            Elements["facing-direction"].value = "North Rear";
+            Elements["pref-private"].checked = false;
+
+            let savedDecodedConfig = null;
             global.fetch = async (url, opts = {}) => {
               FetchCalls.push({ url, method: opts.method || "GET", body: opts.body || null });
+              if (url === "/config.json") {
+                return {
+                  status: 200,
+                  json: async () => ({
+                    min_land_size: 720,
+                    max_price: 1200000,
+                    preferred_facing_direction: "East",
+                    prefer_private_sale: false,
+                    recipient_email: "local-cfg@example.com"
+                  })
+                };
+              }
               if (url.endsWith("/contents/config.json") && (!opts.method || opts.method === "GET")) {
-                return { status: 200, json: async () => ({ sha: "sha123" }) };
+                return {
+                  status: 200,
+                  json: async () => ({
+                    sha: "sha123",
+                    content: global.btoa(JSON.stringify({
+                      min_land_size: 750,
+                      max_price: 1150000,
+                      preferred_facing_direction: "North Rear",
+                      prefer_private_sale: false,
+                      recipient_email: "synced@example.com"
+                    }))
+                  })
+                };
               }
               if (url.endsWith("/contents/config.json") && opts.method === "PUT") {
+                const bodyObj = JSON.parse(opts.body);
+                savedDecodedConfig = JSON.parse(global.atob(bodyObj.content));
                 return { status: 200, json: async () => ({ content: {} }) };
-              }
-              if (url.endsWith("/actions/workflows/daily_alert.yml/dispatches")) {
-                const check = validateGitHubWorkflowDispatch(opts.body);
-                return { status: check.status, json: async () => check.body };
               }
               throw new Error("Unexpected URL: " + url);
             };
 
-            await triggerImmediateScan();
+            const savedOk = await saveToGitHub();
+            await syncFromGitHub();
+            const syncedFacing = Elements["facing-direction"].value;
+            const syncedEmail = Elements["recipient-email"].value;
+            await loadLocalConfig();
+            const localLoadedFacing = Elements["facing-direction"].value;
+
             console.log(JSON.stringify({
-              statusHtml: Elements["status-box"].innerHTML,
-              statusClass: Elements["status-box"].className,
-              calls: FetchCalls
+              savedOk,
+              savedDecodedConfig,
+              syncedFacing,
+              syncedEmail,
+              localLoadedFacing,
+              statusHtml: Elements["status-box"].innerHTML
             }));
             """
         )
 
-        assert "Workflow Dispatched!" in result["statusHtml"]
-        assert "422" not in result["statusHtml"]
-        dispatch_calls = [c for c in result["calls"] if c["url"].endswith("/dispatches")]
-        assert len(dispatch_calls) == 1
-        assert json.loads(dispatch_calls[0]["body"]) == {"ref": "main"}
+        assert result["savedOk"] is True
+        assert result["savedDecodedConfig"]["recipient_email"] == "owner@example.com"
+        assert result["savedDecodedConfig"]["preferred_facing_direction"] == "North Rear"
+        assert result["savedDecodedConfig"]["prefer_private_sale"] is False
+        assert result["syncedFacing"] == "North Rear"
+        assert result["syncedEmail"] == "synced@example.com"
+        assert result["localLoadedFacing"] == "East"
 
     def test_js_run_adhoc_now_button_cloud_and_local_succeeds_without_422(self):
         """Clicks '⚡ Run Scheduler Ad-Hoc Now' (runAdhocSchedulerNow) and verifies dual execution + anti-stampede lock + 0 HTTP 422 errors."""
