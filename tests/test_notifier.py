@@ -64,7 +64,7 @@ class TestEmailNotifier:
 
         # Assert: Writes local file without crashing
         assert success is True
-        assert os.path.exists("last_email_preview.html")
+        assert os.path.exists(os.path.join(str(tmp_path), "last_email_preview.html"))
 
     def test_alert_mode_silence_zero_properties_skips_dispatch(self):
         # Arrange: alert_mode is 'silence' and 0 matching properties

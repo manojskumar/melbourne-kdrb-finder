@@ -18,4 +18,4 @@ else
     PYTHON_BIN="python3"
 fi
 
-exec "$PYTHON_BIN" -m http.server 8080 --directory .
+exec "$PYTHON_BIN" -m src.server 8080

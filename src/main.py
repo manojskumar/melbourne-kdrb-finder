@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 # Ensure repository root is on sys.path for direct script and module execution
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
 
 import json
 import argparse
@@ -22,27 +23,39 @@ logging.basicConfig(
 logger = logging.getLogger("kdrb_scanner")
 
 
+def _resolve_filepath(filepath: str) -> str:
+    """Resolves relative filepaths against os.getcwd() first, falling back to REPO_ROOT."""
+    if os.path.isabs(filepath):
+        return filepath
+    cwd_candidate = os.path.join(os.getcwd(), filepath)
+    if os.path.exists(cwd_candidate) or os.access(os.getcwd(), os.W_OK):
+        return cwd_candidate
+    return str(REPO_ROOT / filepath)
+
+
 def load_json(filepath: str, default=None):
-    if os.path.exists(filepath):
+    resolved = _resolve_filepath(filepath)
+    if os.path.exists(resolved):
         try:
-            with open(filepath, "r", encoding="utf-8") as f:
+            with open(resolved, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception as e:
-            logger.warning(f"Failed to read {filepath}: {e}")
+            logger.warning(f"Failed to read {resolved}: {e}")
     return default if default is not None else {}
 
 
 def save_json(filepath: str, data):
     """Atomically persists JSON data to prevent file corruption upon interruption."""
-    tmp_path = f"{filepath}.tmp"
+    resolved = _resolve_filepath(filepath)
+    tmp_path = f"{resolved}.tmp"
     try:
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, filepath)
+        os.replace(tmp_path, resolved)
     except Exception as e:
-        logger.error(f"Failed to save {filepath}: {e}")
+        logger.error(f"Failed to save {resolved}: {e}")
         if os.path.exists(tmp_path):
             try:
                 os.remove(tmp_path)
@@ -50,21 +63,31 @@ def save_json(filepath: str, data):
                 pass
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Melbourne SE KDRB Property Alert Scanner")
-    parser.add_argument("--config", default="config.json", help="Path to configuration file")
-    parser.add_argument("--state", default="seen_listings.json", help="Path to seen listings database")
-    parser.add_argument("--test", action="store_true", help="Run in test mode without committing state")
-    args = parser.parse_args()
-
+def run_pipeline(
+    config_path: str = "config.json",
+    state_path: str = "seen_listings.json",
+    is_test: bool = False,
+    is_adhoc: bool = False,
+):
+    """Executes the full KDRB ingestion, evaluation, notification, and persistence pipeline."""
     logger.info("Initializing Melbourne SE KDRB Scanner pipeline...")
+    if is_adhoc:
+        logger.info("Executing AD-HOC on-demand scheduler run (bypassing daily silence suppression)...")
 
-    config = load_json(args.config)
+    config = load_json(config_path)
     if not config:
-        logger.error(f"Configuration file {args.config} could not be loaded. Exiting.")
-        return
+        logger.error(f"Configuration file {config_path} could not be loaded. Exiting.")
+        return {
+            "status": "error",
+            "message": f"Configuration file {config_path} could not be loaded.",
+            "adhoc": is_adhoc,
+            "qualified_count": 0,
+            "brand_new_count": 0,
+            "dispatched_count": 0,
+            "dispatched": False,
+        }
 
-    seen_db = load_json(args.state, default={})
+    seen_db = load_json(state_path, default={})
     initial_seen_ids = set(seen_db.keys())
 
     fetcher = DomainFetcher()
@@ -132,25 +155,68 @@ def main():
     qualified_properties.sort(key=lambda p: p.confidence_score, reverse=True)
 
     # 3. Notification Phase
-    if alert_mode in ["heartbeat", "silence"]:
-        # Only dispatch properties that were NOT seen before this run
+    if is_adhoc:
+        # Ad-hoc on-demand run dispatches all active qualified stock immediately
+        dispatch_list = qualified_properties
+    elif alert_mode in ["heartbeat", "silence"]:
+        # Scheduled run only dispatches properties that were NOT seen before this run
         dispatch_list = [p for p in qualified_properties if p.listing.id not in initial_seen_ids]
     else:  # "listing" mode - dispatch all active stock matching criteria
         dispatch_list = qualified_properties
 
-    logger.info(f"Dispatching alerts in '{alert_mode}' mode for {len(dispatch_list)} properties...")
-    success = notifier.dispatch_alert(
-        properties=dispatch_list,
-        alert_mode=alert_mode,
-        is_test_run=args.test,
+    logger.info(
+        f"Dispatching alerts in '{alert_mode}' mode (adhoc={is_adhoc}) for {len(dispatch_list)} properties..."
     )
+    if is_adhoc:
+        success = notifier.dispatch_alert(
+            properties=dispatch_list,
+            alert_mode=alert_mode,
+            is_test_run=is_test,
+            is_adhoc_run=True,
+        )
+    else:
+        success = notifier.dispatch_alert(
+            properties=dispatch_list,
+            alert_mode=alert_mode,
+            is_test_run=is_test,
+        )
 
     # 4. State Persistence Phase
-    if not args.test and success:
-        save_json(args.state, seen_db)
-        logger.info(f"Updated seen listings state saved to {args.state}.")
+    if not is_test and success:
+        save_json(state_path, seen_db)
+        logger.info(f"Updated seen listings state saved to {state_path}.")
 
     logger.info("Melbourne SE KDRB Scanner run finished successfully.")
+    return {
+        "status": "success" if success else "dispatch_failed",
+        "adhoc": is_adhoc,
+        "total_raw": len(all_raw_listings),
+        "qualified_count": len(qualified_properties),
+        "brand_new_count": brand_new_count,
+        "dispatched_count": len(dispatch_list),
+        "dispatched": success,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Melbourne SE KDRB Property Alert Scanner")
+    parser.add_argument("--config", default="config.json", help="Path to configuration file")
+    parser.add_argument("--state", default="seen_listings.json", help="Path to seen listings database")
+    parser.add_argument("--test", action="store_true", help="Run in test mode without committing state")
+    parser.add_argument(
+        "--adhoc",
+        action="store_true",
+        help="Run scheduler ad-hoc now (on-demand override bypassing daily silence suppression)",
+    )
+    args = parser.parse_args()
+
+    is_adhoc = args.adhoc or os.getenv("ADHOC_RUN", "").strip().lower() in ("1", "true", "yes")
+    run_pipeline(
+        config_path=args.config,
+        state_path=args.state,
+        is_test=args.test,
+        is_adhoc=is_adhoc,
+    )
 
 
 if __name__ == "__main__":

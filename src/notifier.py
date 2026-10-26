@@ -25,22 +25,25 @@ class EmailNotifier:
         properties: List[EvaluatedProperty],
         alert_mode: str = "listing",
         is_test_run: bool = False,
+        is_adhoc_run: bool = False,
     ) -> bool:
-        """Dispatches email digest or heartbeat based on alert_mode."""
-        if not properties and alert_mode == "silence":
+        """Dispatches email digest or heartbeat based on alert_mode and ad-hoc override."""
+        if not properties and alert_mode == "silence" and not is_adhoc_run:
             logger.info("Alert mode is 'silence' and 0 matching properties. Skipping email dispatch.")
             return True
 
-        if not properties and alert_mode == "heartbeat":
-            subject = "✅ KDRB Intelligence Active: 0 New Matches Today (6:00 AM Check-In)"
+        if not properties and (alert_mode == "heartbeat" or is_adhoc_run):
+            adhoc_tag = "⚡ [AD-HOC NOW] " if is_adhoc_run else "✅ "
+            subject = f"{adhoc_tag}KDRB Intelligence Active: 0 New Matches Today (6:00 AM Check-In)"
             html_content = self._render_heartbeat_html()
             return self._send_email(subject, html_content)
 
-        # Standard or listing digest
+        # Standard, listing, or ad-hoc digest
         test_prefix = "[TEST RUN] " if is_test_run else ""
+        adhoc_prefix = "[AD-HOC NOW] " if is_adhoc_run else ""
         top_suburb = properties[0].listing.suburb if properties else "South East"
         top_score = properties[0].confidence_score if properties else 0
-        subject = f"{test_prefix}🏡 [6:00 AM Alert] {len(properties)} Qualified KDRB & Vacant Lots (>650m² | Top: {top_suburb} {top_score}%)"
+        subject = f"{test_prefix}{adhoc_prefix}🏡 [6:00 AM Alert] {len(properties)} Qualified KDRB & Vacant Lots (>650m² | Top: {top_suburb} {top_score}%)"
 
         html_content = self._render_digest_html(properties)
         return self._send_email(subject, html_content)
@@ -51,9 +54,16 @@ class EmailNotifier:
                 "RESEND_API_KEY not configured. Writing email preview to 'last_email_preview.html' for local inspection."
             )
             try:
-                with open("last_email_preview.html", "w", encoding="utf-8") as f:
-                    f.write(html_content)
-                logger.info("Email preview successfully saved to 'last_email_preview.html'.")
+                preview_path = os.path.join(os.getcwd(), "last_email_preview.html")
+                try:
+                    with open(preview_path, "w", encoding="utf-8") as f:
+                        f.write(html_content)
+                except OSError:
+                    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    preview_path = os.path.join(repo_root, "last_email_preview.html")
+                    with open(preview_path, "w", encoding="utf-8") as f:
+                        f.write(html_content)
+                logger.info(f"Email preview successfully saved to '{preview_path}'.")
                 return True
             except Exception as e:
                 logger.error(f"Failed to write local preview: {e}")

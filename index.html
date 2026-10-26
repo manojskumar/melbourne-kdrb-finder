@@ -201,13 +201,17 @@
 
       <!-- Action Buttons -->
       <div class="pt-6 border-t border-slate-800 flex flex-col sm:flex-row gap-4">
-        <button onclick="saveToGitHub()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2">
+        <button id="btn-save-config" onclick="saveToGitHub()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg>
           Save Configuration to Private Repository
         </button>
-        <button onclick="triggerImmediateScan()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2">
+        <button id="btn-save-and-scan" onclick="triggerImmediateScan()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
           Save &amp; Run Test Scan Now
+        </button>
+        <button id="btn-run-adhoc" onclick="runAdhocSchedulerNow()" class="bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-amber-600/20 flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+          ⚡ Run Scheduler Ad-Hoc Now
         </button>
       </div>
 
@@ -317,7 +321,7 @@
       }
 
       showStatus("Connecting to GitHub API to save config.json...", "success");
-      const url = `https://api.github.com/repos/${owner}/${repo}/contents/config.json`;
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/config.json`;
 
       try {
         // 1. Get existing file to retrieve current SHA
@@ -384,7 +388,7 @@
       }
 
       showStatus("Triggering immediate GitHub Actions workflow scan...", "success");
-      const url = `https://api.github.com/repos/${owner}/${repo}/actions/workflows/daily_alert.yml/dispatches`;
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/daily_alert.yml/dispatches`;
 
       try {
         const res = await fetch(url, {
@@ -408,6 +412,94 @@
       }
     }
 
+    async function runAdhocSchedulerNow() {
+      const btn = document.getElementById("btn-run-adhoc");
+      const originalHtml = btn ? btn.innerHTML : "";
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span>⏳ Running Ad-Hoc Scan Now...</span>`;
+      }
+
+      const { owner, repo, token } = saveCredentials();
+      const configObj = buildConfigObject();
+
+      try {
+        // 1. Always attempt local Ad-Hoc execution first when served via ./run_ui.sh (src/server.py)
+        let localData = null;
+        try {
+          const localRes = await fetch("/api/run-adhoc", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ config: configObj, test_only: true })
+          });
+          if (localRes.status === 200) {
+            localData = await localRes.json();
+          }
+        } catch (_) {
+          // Local server endpoint not active (e.g. opened via GitHub Pages or static server)
+        }
+
+        // 2. If GitHub credentials are provided, sync config.json and dispatch GitHub Actions workflow
+        if (owner && repo && token) {
+          showStatus("⚡ Saving configuration & dispatching Ad-Hoc Scheduler Run on GitHub Actions...", "success");
+          await saveToGitHub();
+          const ghUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/daily_alert.yml/dispatches`;
+          const res = await fetch(ghUrl, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${token}`,
+              "Accept": "application/vnd.github.v3+json",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ ref: "main" })
+          });
+
+          if (res.status === 204) {
+            const previewLink = localData
+              ? ` • <a href="${escapeHtml(localData.preview_url || "last_email_preview.html")}" target="_blank" class="underline font-bold text-white ml-1">Open Instant Local Preview (${Number(localData.qualified_count) || 0} matches) ↗</a>`
+              : "";
+            showStatus(`⚡ <strong>Ad-Hoc Scheduler Triggered!</strong> On-demand workflow is now executing on GitHub Actions. Check your email inbox in ~60-90 seconds${previewLink}`, "success");
+            return true;
+          } else {
+            const err = await res.json().catch(() => ({ message: "Unknown error" }));
+            if (localData) {
+              const qCount = Number(localData.qualified_count) || 0;
+              const previewUrl = escapeHtml(localData.preview_url || "last_email_preview.html");
+              showStatus(
+                `⚡ <strong>Local Ad-Hoc Scan Complete (${qCount} matches)!</strong> <a href="${previewUrl}" target="_blank" class="underline font-bold text-white ml-1">Open Email Digest Preview ↗</a><br><span class="text-amber-300">Note: Cloud GitHub dispatch returned ${res.status} (${escapeHtml(err.message)}).</span>`,
+                "success"
+              );
+              return true;
+            }
+            showStatus(`❌ Ad-Hoc GitHub Dispatch Failed (${res.status}): ${escapeHtml(err.message)}`, "error");
+            return false;
+          }
+        }
+
+        // 3. Pure local Ad-Hoc result (when GitHub credentials are not entered)
+        if (localData) {
+          const qCount = Number(localData.qualified_count) || 0;
+          const previewUrl = escapeHtml(localData.preview_url || "last_email_preview.html");
+          showStatus(
+            `⚡ <strong>Ad-Hoc Scan Complete!</strong> Evaluated properties and found <strong>${qCount} qualified KDRB matches</strong>. <a href="${previewUrl}" target="_blank" class="underline font-bold text-white ml-1">Open Email Digest Preview ↗</a>`,
+            "success"
+          );
+          return true;
+        }
+
+        showStatus(`⚠️ Please enter your GitHub credentials above to trigger cloud Ad-Hoc scans, or start via ./run_ui.sh for local Ad-Hoc runs.`, "error");
+        return false;
+      } catch (e) {
+        showStatus(`❌ Ad-Hoc execution error: ${escapeHtml(e.message)}. Provide GitHub credentials above or run ./run_ui.sh locally.`, "error");
+        return false;
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = originalHtml;
+        }
+      }
+    }
+
     async function syncFromGitHub() {
       const { owner, repo, token } = saveCredentials();
       if (!owner || !repo || !token) {
@@ -417,7 +509,7 @@
 
       showStatus("Fetching config.json from repository...", "success");
       try {
-        const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/config.json`, {
+        const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/config.json`, {
           headers: {
             "Authorization": `Bearer ${token}`,
             "Accept": "application/vnd.github.v3+json"
