@@ -5,7 +5,7 @@
   "prefer_rectangular_allotment": true,
   "max_price": 1100000,
   "min_price": 500000,
-  "preferred_facing_direction": "South",
+  "preferred_facing_direction": "Any",
   "property_types": [
     "house",
     "land"
