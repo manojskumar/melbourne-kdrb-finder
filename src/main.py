@@ -23,6 +23,28 @@ logging.basicConfig(
 logger = logging.getLogger("kdrb_scanner")
 
 
+def _load_dotenv():
+    """Loads key=value pairs from .env in REPO_ROOT if present."""
+    env_file = REPO_ROOT / ".env"
+    if not env_file.exists():
+        return
+    try:
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and val and key not in os.environ:
+                os.environ[key] = val
+    except Exception as e:
+        logger.debug(f"Could not read .env file: {e}")
+
+
+_load_dotenv()
+
+
 def _resolve_filepath(filepath: str) -> str:
     """Resolves relative filepaths against os.getcwd() first, falling back to REPO_ROOT."""
     if os.path.isabs(filepath):
@@ -90,9 +112,10 @@ def run_pipeline(
     seen_db = load_json(state_path, default={})
     initial_seen_ids = set(seen_db.keys())
 
+    recipient = os.getenv("RECIPIENT_EMAIL") or config.get("recipient_email") or ""
     fetcher = DomainFetcher()
     evaluator = PropertyEvaluator(config)
-    notifier = EmailNotifier()
+    notifier = EmailNotifier(recipient_email=recipient)
 
     suburbs = config.get("suburbs", [])
     prop_types = config.get("property_types", ["house", "land"])
@@ -186,7 +209,11 @@ def run_pipeline(
         save_json(state_path, seen_db)
         logger.info(f"Updated seen listings state saved to {state_path}.")
 
-    logger.info("Melbourne SE KDRB Scanner run finished successfully.")
+    if success:
+        logger.info("Melbourne SE KDRB Scanner run finished successfully.")
+    else:
+        logger.error(f"Melbourne SE KDRB Scanner run completed with email dispatch failure: {getattr(notifier, 'last_error', 'Unknown error')}")
+
     return {
         "status": "success" if success else "dispatch_failed",
         "adhoc": is_adhoc,
@@ -195,6 +222,11 @@ def run_pipeline(
         "brand_new_count": brand_new_count,
         "dispatched_count": len(dispatch_list),
         "dispatched": success,
+        "email_sent_via_resend": getattr(notifier, "sent_via_resend", False),
+        "email_error": getattr(notifier, "last_error", None),
+        "is_sample_feed": any(
+            "domain.com.au/sample-" in (p.listing.listing_url or "") for p in qualified_properties
+        ),
     }
 
 
@@ -211,12 +243,18 @@ def main():
     args = parser.parse_args()
 
     is_adhoc = args.adhoc or os.getenv("ADHOC_RUN", "").strip().lower() in ("1", "true", "yes")
-    run_pipeline(
+    result = run_pipeline(
         config_path=args.config,
         state_path=args.state,
         is_test=args.test,
         is_adhoc=is_adhoc,
     )
+    if os.getenv("GITHUB_ACTIONS", "").strip().lower() == "true" and result.get("status") != "success":
+        logger.error(
+            f"Exiting with code 1 in GitHub Actions due to pipeline error: {result.get('email_error') or result.get('message')}"
+        )
+        sys.exit(1)
+    return result
 
 
 if __name__ == "__main__":

@@ -65,14 +65,34 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
         if isinstance(payload.get("config"), dict):
             save_json(config_path, payload["config"])
 
-        result = run_pipeline(
-            config_path=config_path,
-            state_path=state_path,
-            is_test=is_test,
-            is_adhoc=True,
-        )
+        # Apply optional local UI runtime keys (Resend / Domain / Recipient) for this execution
+        env_overrides = {
+            "RESEND_API_KEY": str(payload.get("resend_api_key") or "").strip(),
+            "DOMAIN_API_KEY": str(payload.get("domain_api_key") or "").strip(),
+            "RECIPIENT_EMAIL": str(payload.get("recipient_email") or "").strip(),
+        }
+        prev_env = {}
+        for k, v in env_overrides.items():
+            if v:
+                prev_env[k] = os.environ.get(k)
+                os.environ[k] = v
+
+        try:
+            result = run_pipeline(
+                config_path=config_path,
+                state_path=state_path,
+                is_test=is_test,
+                is_adhoc=True,
+            )
+        finally:
+            for k, old_val in prev_env.items():
+                if old_val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = old_val
+
         result["preview_url"] = "last_email_preview.html"
-        status_code = 200 if result.get("status") == "success" else 500
+        status_code = 200 if result.get("status") in ("success", "dispatch_failed") else 500
         self._send_json(status_code, result)
 
     def _send_json(self, status_code: int, data: dict):

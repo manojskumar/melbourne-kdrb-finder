@@ -27,61 +27,283 @@ class DomainFetcher:
         max_price: float,
         min_land_size: float = 650.0,
     ) -> List[RawListing]:
-        """Queries Domain API for active listings in a suburb."""
-        if not self.api_key:
-            logger.warning(
-                f"DOMAIN_API_KEY not set. Using sample real-world syndication feed for {suburb} ({postcode})."
-            )
-            return self._generate_sample_listings(suburb, postcode, min_price, max_price, min_land_size)
+        """Queries Domain API or live public Domain.com.au suburb feed for active listings."""
+        if self.api_key:
+            endpoint = f"{self.base_url}/listings/residential/_search"
+            headers = {
+                "X-Api-Key": self.api_key,
+                "Content-Type": "application/json",
+            }
 
-        endpoint = f"{self.base_url}/listings/residential/_search"
-        headers = {
-            "X-Api-Key": self.api_key,
-            "Content-Type": "application/json",
-        }
+            # Map types to Domain schema: "House", "VacantLand"
+            domain_types = []
+            if "house" in property_types:
+                domain_types.append("House")
+            if "land" in property_types:
+                domain_types.append("VacantLand")
 
-        # Map types to Domain schema: "House", "VacantLand"
-        domain_types = []
+            payload = {
+                "listingType": "Sale",
+                "propertyTypes": domain_types,
+                "minPrice": int(min_price),
+                "maxPrice": int(max_price),
+                "minLandArea": int(min_land_size),
+                "locations": [
+                    {
+                        "state": "VIC",
+                        "suburb": suburb,
+                        "postCode": postcode,
+                        "includeSurroundingSuburbs": False,
+                    }
+                ],
+                "pageSize": 50,
+            }
+
+            try:
+                resp = requests.post(endpoint, json=payload, headers=headers, timeout=15)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    listings = []
+                    for item in data:
+                        parsed = self._normalize_domain_listing(item, suburb, postcode)
+                        if parsed:
+                            listings.append(parsed)
+                    return listings
+                else:
+                    logger.error(
+                        f"Domain API returned {resp.status_code}: {resp.text}. Attempting live public web feed."
+                    )
+            except Exception as e:
+                logger.error(f"Error querying Domain API for {suburb}: {e}. Attempting live public web feed.")
+
+        # Try live public Domain.com.au suburb search feed (__NEXT_DATA__ extraction)
+        live_web_listings = self._fetch_public_domain_web_listings(
+            suburb=suburb,
+            postcode=postcode,
+            property_types=property_types,
+            min_price=min_price,
+            max_price=max_price,
+            min_land_size=min_land_size,
+        )
+        if live_web_listings is not None:
+            return live_web_listings
+
+        logger.warning(
+            f"Live Domain feed unreachable for {suburb} ({postcode}). Falling back to offline demo sample catalog."
+        )
+        return self._generate_sample_listings(suburb, postcode, min_price, max_price, min_land_size)
+
+    def _fetch_public_domain_web_listings(
+        self,
+        suburb: str,
+        postcode: str,
+        property_types: List[str],
+        min_price: float,
+        max_price: float,
+        min_land_size: float = 650.0,
+    ) -> Optional[List[RawListing]]:
+        """Scrapes real, currently on-market listings from Domain.com.au's public Next.js suburb feed."""
+        if os.getenv("KDRB_FORCE_SAMPLE_FEED", "").strip().lower() in ("1", "true", "yes"):
+            return None
+
+        suburb_slug = re.sub(r"\s+", "-", suburb.strip().lower())
+        ptypes = []
         if "house" in property_types:
-            domain_types.append("House")
+            ptypes.append("house")
         if "land" in property_types:
-            domain_types.append("VacantLand")
+            ptypes.append("vacant-land")
+        ptype_str = ",".join(ptypes) if ptypes else "house,vacant-land"
 
-        payload = {
-            "listingType": "Sale",
-            "propertyTypes": domain_types,
-            "minPrice": int(min_price),
-            "maxPrice": int(max_price),
-            "minLandArea": int(min_land_size),
-            "locations": [
-                {
-                    "state": "VIC",
-                    "suburb": suburb,
-                    "postCode": postcode,
-                    "includeSurroundingSuburbs": False,
-                }
-            ],
-            "pageSize": 50,
+        url = (
+            f"https://www.domain.com.au/sale/{suburb_slug}-vic-{postcode}/"
+            f"?ptype={ptype_str}&price={int(min_price)}-{int(max_price)}"
+            f"&landsize={int(min_land_size)}-any&excludeunderoffer=1&ssubs=0"
+        )
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-AU,en;q=0.9",
         }
 
         try:
-            resp = requests.post(endpoint, json=payload, headers=headers, timeout=15)
-            if resp.status_code == 200:
-                data = resp.json()
-                listings = []
-                for item in data:
-                    parsed = self._normalize_domain_listing(item, suburb, postcode)
-                    if parsed:
-                        listings.append(parsed)
-                return listings
-            else:
-                logger.error(
-                    f"Domain API returned {resp.status_code}: {resp.text}. Falling back to sample feed."
+            resp = requests.get(url, headers=headers, timeout=12)
+            if resp.status_code != 200:
+                logger.warning(f"Public Domain web feed returned HTTP {resp.status_code} for {suburb}.")
+                return None
+
+            match = re.search(
+                r'<script\s+id="__NEXT_DATA__"\s+type="application/json"[^>]*>([\s\S]*?)</script>',
+                resp.text,
+                re.IGNORECASE,
+            )
+            if not match:
+                logger.warning(f"Could not locate __NEXT_DATA__ payload on Domain public page for {suburb}.")
+                return None
+
+            next_data = json.loads(match.group(1))
+            page_props = next_data.get("props", {}).get("pageProps", {})
+            comp_props = page_props.get("componentProps") or page_props
+            listings_map = comp_props.get("listingsMap")
+            if not isinstance(listings_map, dict):
+                return None
+
+            results: List[RawListing] = []
+            for _, item in listings_map.items():
+                parsed = self._normalize_public_web_listing(
+                    item=item,
+                    suburb=suburb,
+                    postcode=postcode,
+                    min_price=min_price,
+                    max_price=max_price,
+                    min_land_size=min_land_size,
                 )
-                return self._generate_sample_listings(suburb, postcode, min_price, max_price, min_land_size)
+                if parsed:
+                    results.append(parsed)
+
+            logger.info(f"Extracted {len(results)} live on-market listings from Domain web feed for {suburb}.")
+            return results
         except Exception as e:
-            logger.error(f"Error querying Domain API for {suburb}: {e}")
-            return self._generate_sample_listings(suburb, postcode, min_price, max_price, min_land_size)
+            logger.debug(f"Public Domain web fetch unavailable for {suburb}: {e}")
+            return None
+
+    def _normalize_public_web_listing(
+        self,
+        item: Dict[str, Any],
+        suburb: str,
+        postcode: str,
+        min_price: float,
+        max_price: float,
+        min_land_size: float,
+    ) -> Optional[RawListing]:
+        """Normalizes an entry from Domain's __NEXT_DATA__ listingsMap into RawListing."""
+        try:
+            if not isinstance(item, dict):
+                return None
+            model = item.get("listingModel") or item
+            if not isinstance(model, dict):
+                return None
+
+            listing_id = str(item.get("id") or model.get("id") or "")
+            if not listing_id:
+                return None
+
+            addr_obj = model.get("address") or {}
+            street = (addr_obj.get("street") or "").strip()
+            suburb_str = (addr_obj.get("suburb") or suburb).strip()
+            if suburb_str.lower() != suburb.strip().lower():
+                # Guard against surrounding suburb bleed-through
+                return None
+            postcode_str = str(addr_obj.get("postcode") or postcode).strip()
+            addr = street if street else f"Address in {suburb}"
+            street_num, street_name = self._parse_address_components(addr)
+
+            price_display = str(model.get("price") or "Contact Agent").strip()
+            p_min, p_max = self._extract_price_range(price_display)
+            if p_min is None and p_max is None:
+                # Listing matched Domain's backend SOI price filter [min_price, max_price]
+                budget_cap = int(round(max_price / 1.1))
+                if "$" not in price_display:
+                    price_display = f"{price_display} (SOI Filter Match: ≤${budget_cap:,})"
+
+            features = model.get("features") or {}
+            raw_land = features.get("landSize")
+            land_size: Optional[float] = None
+            if raw_land is not None:
+                try:
+                    val = float(raw_land)
+                    if val > 0:
+                        land_unit = str(features.get("landUnit") or "m2").lower()
+                        if land_unit in ("ha", "hectare", "hectares") and val < 50:
+                            val *= 10000.0
+                        land_size = val
+                except (ValueError, TypeError):
+                    land_size = None
+
+            tags = model.get("tags") or {}
+            tag_text = str(tags.get("tagText") or "").strip()
+            headline = str(model.get("headline") or tag_text or f"Active Listing in {suburb}").strip()
+            desc = str(model.get("description") or model.get("summaryDescription") or headline)
+
+            if not land_size:
+                land_size = self._extract_land_size_from_text(f"{headline} {desc}")
+
+            frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(f"{headline} {desc}", land_size)
+            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+
+            raw_type = str(
+                features.get("propertyType") or features.get("propertyTypeFormatted") or "house"
+            ).lower()
+            if any(t in raw_type for t in ["unit", "apartment", "townhouse", "villa", "flat", "studio", "duplex"]):
+                prop_type = "townhouse"
+            elif "land" in raw_type or "vacant" in raw_type:
+                prop_type = "land"
+            else:
+                prop_type = "house"
+
+            combined_status_text = f"{tag_text} {price_display} {headline}".lower()
+            status = "Available"
+            if any(
+                term in combined_status_text
+                for term in ["under offer", "under contract", "deposit taken", "sold", "withdrawn"]
+            ):
+                status = "Under Offer"
+
+            if "auction" in combined_status_text:
+                sale_method = "Auction"
+            elif "expression" in combined_status_text or "eoi" in combined_status_text:
+                sale_method = "Expressions of Interest"
+            else:
+                sale_method = "Private Sale"
+
+            branding = model.get("branding") or {}
+            agency = str(branding.get("agencyName") or "Local Real Estate").strip()
+
+            images = model.get("images") or []
+            photo_url = "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80"
+            if isinstance(images, list) and images:
+                first_img = images[0]
+                if isinstance(first_img, str) and first_img.startswith(("http://", "https://")):
+                    photo_url = first_img
+
+            raw_url = str(model.get("url") or f"/{listing_id}").strip()
+            listing_url = (
+                raw_url
+                if raw_url.startswith(("http://", "https://"))
+                else f"https://www.domain.com.au{raw_url if raw_url.startswith('/') else '/' + raw_url}"
+            )
+
+            return RawListing(
+                id=listing_id,
+                title=headline,
+                address=addr,
+                street_number=street_num,
+                street_name=street_name,
+                suburb=suburb,
+                postcode=postcode_str,
+                price_display=price_display,
+                price_min=p_min,
+                price_max=p_max,
+                land_size_sqm=land_size,
+                estimated_frontage=frontage,
+                estimated_depth=depth,
+                is_frontage_estimated=is_frontage_est,
+                is_rectangular=is_rect,
+                facing_direction=facing_dir,
+                property_type=prop_type,
+                sale_method=sale_method,
+                status=status,
+                agency_name=agency,
+                listing_url=listing_url,
+                photo_url=photo_url,
+                description=desc,
+                listed_date=tag_text or "Active Listing",
+            )
+        except Exception as e:
+            logger.warning(f"Failed to normalize public Domain web listing: {e}")
+            return None
 
     def _normalize_domain_listing(
         self, raw: Dict[str, Any], suburb: str, postcode: str

@@ -13,12 +13,16 @@ logger = logging.getLogger(__name__)
 
 class EmailNotifier:
     def __init__(self, api_key: Optional[str] = None, recipient_email: Optional[str] = None):
-        self.api_key = api_key or os.getenv("RESEND_API_KEY")
-        self.recipient_email = recipient_email or os.getenv("RECIPIENT_EMAIL", "")
+        self.api_key = (api_key or os.getenv("RESEND_API_KEY") or "").strip() or None
+        self.recipient_email = (recipient_email or os.getenv("RECIPIENT_EMAIL") or "").strip()
         if not self.recipient_email and self.api_key:
             logger.warning("RECIPIENT_EMAIL environment variable is not configured.")
-        self.sender_email = os.getenv("SENDER_EMAIL", "KDRB Intelligence <onboarding@resend.dev>")
+        self.sender_email = (
+            os.getenv("SENDER_EMAIL") or "KDRB Intelligence <onboarding@resend.dev>"
+        ).strip()
         self.google_maps_key = os.getenv("GOOGLE_MAPS_API_KEY", "")
+        self.sent_via_resend: bool = False
+        self.last_error: Optional[str] = None
 
     def dispatch_alert(
         self,
@@ -48,36 +52,66 @@ class EmailNotifier:
         html_content = self._render_digest_html(properties)
         return self._send_email(subject, html_content)
 
+    def _write_local_preview(self, html_content: str) -> bool:
+        try:
+            preview_path = os.path.join(os.getcwd(), "last_email_preview.html")
+            try:
+                with open(preview_path, "w", encoding="utf-8") as f:
+                    f.write(html_content)
+            except OSError:
+                repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                preview_path = os.path.join(repo_root, "last_email_preview.html")
+                with open(preview_path, "w", encoding="utf-8") as f:
+                    f.write(html_content)
+            logger.info(f"Email preview successfully saved to '{preview_path}'.")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to write local preview: {e}")
+            return False
+
     def _send_email(self, subject: str, html_content: str) -> bool:
+        self.sent_via_resend = False
+        self.last_error = None
+        is_github_actions = os.getenv("GITHUB_ACTIONS", "").strip().lower() == "true"
+
         if not self.api_key:
+            if is_github_actions:
+                self.last_error = (
+                    "RESEND_API_KEY secret is not configured in GitHub Actions Secrets "
+                    "(Settings -> Secrets and variables -> Actions)."
+                )
+                logger.error(f"CRITICAL: {self.last_error}")
+                return False
+
             logger.warning(
                 "RESEND_API_KEY not configured. Writing email preview to 'last_email_preview.html' for local inspection."
             )
-            try:
-                preview_path = os.path.join(os.getcwd(), "last_email_preview.html")
-                try:
-                    with open(preview_path, "w", encoding="utf-8") as f:
-                        f.write(html_content)
-                except OSError:
-                    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                    preview_path = os.path.join(repo_root, "last_email_preview.html")
-                    with open(preview_path, "w", encoding="utf-8") as f:
-                        f.write(html_content)
-                logger.info(f"Email preview successfully saved to '{preview_path}'.")
-                return True
-            except Exception as e:
-                logger.error(f"Failed to write local preview: {e}")
-                return False
+            return self._write_local_preview(html_content)
+
+        # Always save local preview best-effort so localhost preview link stays fresh
+        self._write_local_preview(html_content)
+
+        to_recipients = (
+            [e.strip() for e in self.recipient_email.split(",") if e.strip()]
+            if self.recipient_email
+            else []
+        )
+        if not to_recipients:
+            self.last_error = (
+                "RECIPIENT_EMAIL is not configured. Enter your Recipient Email in the Control Panel "
+                "or set RECIPIENT_EMAIL in GitHub Actions Secrets."
+            )
+            logger.error(f"CRITICAL: {self.last_error}")
+            return False
 
         endpoint = "https://api.resend.com/emails"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        to_recipients = [e.strip() for e in self.recipient_email.split(",") if e.strip()] if self.recipient_email else []
         payload = {
             "from": self.sender_email,
-            "to": to_recipients or [self.recipient_email],
+            "to": to_recipients,
             "subject": subject,
             "html": html_content,
         }
@@ -85,13 +119,16 @@ class EmailNotifier:
         try:
             resp = requests.post(endpoint, json=payload, headers=headers, timeout=10)
             if resp.status_code in [200, 201]:
-                logger.info(f"Email successfully dispatched to {self.recipient_email} via Resend.")
+                self.sent_via_resend = True
+                logger.info(f"Email successfully dispatched to {to_recipients} via Resend.")
                 return True
             else:
+                self.last_error = f"Resend API rejected email (HTTP {resp.status_code}): {resp.text}"
                 logger.error(f"Resend dispatch failed with {resp.status_code}: {resp.text}")
                 return False
         except Exception as e:
-            logger.error(f"Exception while dispatching email via Resend: {e}")
+            self.last_error = f"Exception while dispatching email via Resend: {e}"
+            logger.error(self.last_error)
             return False
 
     def _render_heartbeat_html(self) -> str:
@@ -121,6 +158,20 @@ class EmailNotifier:
         for p in properties:
             cards_html += self._render_property_card(p)
 
+        is_sample_feed = any("domain.com.au/sample-" in (p.listing.listing_url or "") for p in properties)
+        if is_sample_feed:
+            feed_banner = """
+            <div style="background-color: #451a03; border: 1px solid #92400e; color: #fde68a; border-radius: 12px; padding: 12px 16px; margin-bottom: 20px; font-size: 12px; line-height: 1.5;">
+              <strong>⚠️ Offline Demo Sample Feed Active:</strong> Live Domain.com.au feed was unreachable or unconfigured. The properties below are synthetic demonstration examples. Configure <code>DOMAIN_API_KEY</code> or run with internet access for live on-market stock.
+            </div>
+            """
+        else:
+            feed_banner = """
+            <div style="background-color: #064e3b; border: 1px solid #047857; color: #a7f3d0; border-radius: 12px; padding: 10px 16px; margin-bottom: 20px; font-size: 12px; text-align: center;">
+              <strong>🟢 Live Market Feed Active:</strong> Displaying active on-market listings from Domain.com.au
+            </div>
+            """
+
         return f"""
         <!DOCTYPE html>
         <html>
@@ -132,11 +183,12 @@ class EmailNotifier:
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0f172a; margin: 0; padding: 20px; color: #334155;">
           <div style="max-width: 720px; margin: 0 auto;">
             <!-- Header Header -->
-            <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 16px; padding: 24px; margin-bottom: 24px; text-align: center; color: white;">
+            <div style="background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border: 1px solid #334155; border-radius: 16px; padding: 24px; margin-bottom: 16px; text-align: center; color: white;">
               <span style="background: #3b82f6; color: white; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; padding: 4px 10px; border-radius: 20px;">6:00 AM Daily Briefing</span>
               <h1 style="font-size: 22px; font-weight: 800; margin: 12px 0 6px 0; letter-spacing: -0.5px;">Melbourne SE KDRB & Vacant Lot Finder</h1>
               <p style="font-size: 14px; color: #94a3b8; margin: 0;">Screened for &gt;650m² Rectangular Allotments &amp; French Provincial Luxury Footprints</p>
             </div>
+            {feed_banner}
 
             <!-- Property Cards -->
             {cards_html}

@@ -42,7 +42,7 @@
       </h2>
       <p class="text-xs text-slate-400 mb-4">Credentials are saved exclusively in your Mac browser's encrypted local storage. They never leave your machine.</p>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">GitHub Username</label>
           <input type="text" id="gh-owner" placeholder="your-github-username" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
@@ -56,6 +56,24 @@
           <input type="password" id="gh-token" placeholder="github_pat_..." class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
         </div>
       </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-800/80">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Recipient Email Address</label>
+          <input type="email" id="recipient-email" placeholder="you@example.com" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Resend API Key (Local &amp; Verify)</label>
+          <input type="password" id="resend-key" placeholder="re_..." class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Domain API Key (Optional)</label>
+          <input type="password" id="domain-key" placeholder="Uses live web feed if blank" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+        </div>
+      </div>
+      <p class="text-[11px] text-amber-300/90 mt-3">
+        💡 <strong>For Cloud GitHub Actions Emails:</strong> Ensure <code>RESEND_API_KEY</code> and <code>RECIPIENT_EMAIL</code> are also added in your GitHub Repo under <em>Settings → Secrets and variables → Actions</em>.
+      </p>
     </div>
 
     <!-- Main Configuration Form -->
@@ -199,19 +217,15 @@
         </div>
       </div>
 
-      <!-- Action Buttons -->
+      <!-- Action Buttons (Streamlined 2-Button Architecture) -->
       <div class="pt-6 border-t border-slate-800 flex flex-col sm:flex-row gap-4">
         <button id="btn-save-config" onclick="saveToGitHub()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg>
           Save Configuration to Private Repository
         </button>
-        <button id="btn-save-and-scan" onclick="triggerImmediateScan()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-          Save &amp; Run Test Scan Now
-        </button>
-        <button id="btn-run-adhoc" onclick="runAdhocSchedulerNow()" class="bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-amber-600/20 flex items-center justify-center gap-2">
+        <button id="btn-run-adhoc" onclick="runAdhocSchedulerNow()" class="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm py-3.5 px-6 rounded-xl transition-all shadow-lg shadow-amber-600/20 flex items-center justify-center gap-2">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-          ⚡ Run Scheduler Ad-Hoc Now
+          ⚡ Save &amp; Run Scheduler Ad-Hoc Now
         </button>
       </div>
 
@@ -226,6 +240,12 @@
       document.getElementById("gh-owner").value = localStorage.getItem("kdrb_gh_owner") || "";
       document.getElementById("gh-repo").value = localStorage.getItem("kdrb_gh_repo") || "melbourne-kdrb-finder";
       document.getElementById("gh-token").value = localStorage.getItem("kdrb_gh_token") || "";
+      const recEl = document.getElementById("recipient-email");
+      if (recEl) recEl.value = localStorage.getItem("kdrb_recipient_email") || "";
+      const resEl = document.getElementById("resend-key");
+      if (resEl) resEl.value = localStorage.getItem("kdrb_resend_key") || "";
+      const domEl = document.getElementById("domain-key");
+      if (domEl) domEl.value = localStorage.getItem("kdrb_domain_key") || "";
     });
 
     function updatePriceDisplay(val) {
@@ -236,10 +256,20 @@
       const owner = document.getElementById("gh-owner").value.trim();
       const repo = document.getElementById("gh-repo").value.trim();
       const token = document.getElementById("gh-token").value.trim();
+      const recEl = document.getElementById("recipient-email");
+      const resEl = document.getElementById("resend-key");
+      const domEl = document.getElementById("domain-key");
+      const recipientEmail = recEl && recEl.value ? recEl.value.trim() : "";
+      const resendKey = resEl && resEl.value ? resEl.value.trim() : "";
+      const domainKey = domEl && domEl.value ? domEl.value.trim() : "";
+
       localStorage.setItem("kdrb_gh_owner", owner);
       localStorage.setItem("kdrb_gh_repo", repo);
       localStorage.setItem("kdrb_gh_token", token);
-      return { owner, repo, token };
+      localStorage.setItem("kdrb_recipient_email", recipientEmail);
+      localStorage.setItem("kdrb_resend_key", resendKey);
+      localStorage.setItem("kdrb_domain_key", domainKey);
+      return { owner, repo, token, recipientEmail, resendKey, domainKey };
     }
 
     function escapeHtml(str) {
@@ -289,7 +319,10 @@
       if (document.getElementById("type-house").checked) propTypes.push("house");
       if (document.getElementById("type-land").checked) propTypes.push("land");
 
-      return {
+      const recEl = document.getElementById("recipient-email");
+      const recipientEmail = recEl && recEl.value ? recEl.value.trim() : "";
+
+      const cfg = {
         min_land_size: minLand,
         min_frontage_meters: 16.0,
         min_depth_meters: 36.0,
@@ -311,6 +344,10 @@
         demolition_cost_estimate: 25000,
         prefer_private_sale: document.getElementById("pref-private").checked
       };
+      if (recipientEmail) {
+        cfg.recipient_email = recipientEmail;
+      }
+      return cfg;
     }
 
     async function saveToGitHub() {
@@ -420,17 +457,22 @@
         btn.innerHTML = `<span>⏳ Running Ad-Hoc Scan Now...</span>`;
       }
 
-      const { owner, repo, token } = saveCredentials();
+      const { owner, repo, token, recipientEmail, resendKey, domainKey } = saveCredentials();
       const configObj = buildConfigObject();
 
       try {
         // 1. Always attempt local Ad-Hoc execution first when served via ./run_ui.sh (src/server.py)
         let localData = null;
         try {
+          const localPayload = { config: configObj, test_only: true };
+          if (resendKey) localPayload.resend_api_key = resendKey;
+          if (domainKey) localPayload.domain_api_key = domainKey;
+          if (recipientEmail) localPayload.recipient_email = recipientEmail;
+
           const localRes = await fetch("/api/run-adhoc", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ config: configObj, test_only: true })
+            body: JSON.stringify(localPayload)
           });
           if (localRes.status === 200) {
             localData = await localRes.json();
@@ -438,6 +480,17 @@
         } catch (_) {
           // Local server endpoint not active (e.g. opened via GitHub Pages or static server)
         }
+
+        const formatEmailNote = (d) => {
+          if (!d) return "";
+          if (d.email_sent_via_resend) {
+            return `<br><span class="text-emerald-300">📧 Real email successfully dispatched via Resend!</span>`;
+          }
+          if (d.email_error) {
+            return `<br><span class="text-rose-300">⚠️ Resend Error: ${escapeHtml(d.email_error)}</span>`;
+          }
+          return "";
+        };
 
         // 2. If GitHub credentials are provided, sync config.json and dispatch GitHub Actions workflow
         if (owner && repo && token) {
@@ -458,7 +511,7 @@
             const previewLink = localData
               ? ` • <a href="${escapeHtml(localData.preview_url || "last_email_preview.html")}" target="_blank" class="underline font-bold text-white ml-1">Open Instant Local Preview (${Number(localData.qualified_count) || 0} matches) ↗</a>`
               : "";
-            showStatus(`⚡ <strong>Ad-Hoc Scheduler Triggered!</strong> On-demand workflow is now executing on GitHub Actions. Check your email inbox in ~60-90 seconds${previewLink}`, "success");
+            showStatus(`⚡ <strong>Ad-Hoc Scheduler Triggered!</strong> On-demand workflow is now executing on GitHub Actions. Check your email inbox in ~60-90 seconds${previewLink}${formatEmailNote(localData)}`, "success");
             return true;
           } else {
             const err = await res.json().catch(() => ({ message: "Unknown error" }));
@@ -466,7 +519,7 @@
               const qCount = Number(localData.qualified_count) || 0;
               const previewUrl = escapeHtml(localData.preview_url || "last_email_preview.html");
               showStatus(
-                `⚡ <strong>Local Ad-Hoc Scan Complete (${qCount} matches)!</strong> <a href="${previewUrl}" target="_blank" class="underline font-bold text-white ml-1">Open Email Digest Preview ↗</a><br><span class="text-amber-300">Note: Cloud GitHub dispatch returned ${res.status} (${escapeHtml(err.message)}).</span>`,
+                `⚡ <strong>Local Ad-Hoc Scan Complete (${qCount} matches)!</strong> <a href="${previewUrl}" target="_blank" class="underline font-bold text-white ml-1">Open Email Digest Preview ↗</a>${formatEmailNote(localData)}<br><span class="text-amber-300">Note: Cloud GitHub dispatch returned ${res.status} (${escapeHtml(err.message)}).</span>`,
                 "success"
               );
               return true;
@@ -481,7 +534,7 @@
           const qCount = Number(localData.qualified_count) || 0;
           const previewUrl = escapeHtml(localData.preview_url || "last_email_preview.html");
           showStatus(
-            `⚡ <strong>Ad-Hoc Scan Complete!</strong> Evaluated properties and found <strong>${qCount} qualified KDRB matches</strong>. <a href="${previewUrl}" target="_blank" class="underline font-bold text-white ml-1">Open Email Digest Preview ↗</a>`,
+            `⚡ <strong>Ad-Hoc Scan Complete!</strong> Evaluated properties and found <strong>${qCount} qualified KDRB matches</strong>. <a href="${previewUrl}" target="_blank" class="underline font-bold text-white ml-1">Open Email Digest Preview ↗</a>${formatEmailNote(localData)}`,
             "success"
           );
           return true;
@@ -552,6 +605,11 @@
 
           if (typeof cfg.prefer_private_sale === "boolean") {
             document.getElementById("pref-private").checked = cfg.prefer_private_sale;
+          }
+
+          if (cfg.recipient_email) {
+            const recEl = document.getElementById("recipient-email");
+            if (recEl) recEl.value = cfg.recipient_email;
           }
 
           showStatus("✅ Loaded latest configuration from repository.", "success");

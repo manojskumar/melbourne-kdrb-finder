@@ -170,6 +170,48 @@ class TestAdhocPipelineExecution:
         payload = mock_resend_post.call_args[1]["json"]
         assert "⚡ [AD-HOC NOW] KDRB Intelligence Active: 0 New Matches Today" in payload["subject"]
 
+    def test_github_actions_exits_with_code_1_when_email_dispatch_fails(self, tmp_path, sample_config):
+        """Verifies main() calls sys.exit(1) in GitHub Actions if RESEND_API_KEY is missing so CI turns Red instead of Green."""
+        state_path = tmp_path / "seen_listings.json"
+        with patch(
+            "sys.argv", ["main.py", "--config", str(sample_config), "--state", str(state_path), "--adhoc"]
+        ), patch(
+            "src.main.DomainFetcher.fetch_suburb_listings", return_value=[]
+        ), patch.dict(
+            "os.environ", {"GITHUB_ACTIONS": "true", "RESEND_API_KEY": "", "RECIPIENT_EMAIL": ""}, clear=False
+        ):
+            with pytest.raises(SystemExit) as exc_info:
+                main()
+            assert exc_info.value.code == 1
+
+    def test_config_recipient_email_fallback_dispatches_via_resend(
+        self, tmp_path, sample_config, sample_qualified_listing
+    ):
+        """Verifies recipient_email saved in config.json from the UI is used when RECIPIENT_EMAIL env var is unset."""
+        cfg = json.loads(sample_config.read_text(encoding="utf-8"))
+        cfg["recipient_email"] = "ui-configured@example.com"
+        sample_config.write_text(json.dumps(cfg))
+        state_path = tmp_path / "seen_listings.json"
+
+        with patch(
+            "src.main.DomainFetcher.fetch_suburb_listings", return_value=[sample_qualified_listing]
+        ), patch(
+            "src.notifier.requests.post"
+        ) as mock_resend_post, patch.dict(
+            "os.environ", {"RESEND_API_KEY": "re_from_secret", "RECIPIENT_EMAIL": ""}, clear=False
+        ):
+            mock_resend_post.return_value = MagicMock(status_code=200)
+            result = run_pipeline(
+                config_path=str(sample_config),
+                state_path=str(state_path),
+                is_test=True,
+                is_adhoc=True,
+            )
+
+        assert result["status"] == "success"
+        assert result["email_sent_via_resend"] is True
+        assert mock_resend_post.call_args[1]["json"]["to"] == ["ui-configured@example.com"]
+
 
 class TestLocalPortalAdhocServer:
     """Tests the local HTTP server /api/run-adhoc endpoint for security and reliability."""

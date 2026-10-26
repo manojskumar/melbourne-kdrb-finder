@@ -327,3 +327,110 @@ class TestDomainApiIntegrationMocks:
         assert parsed.price_min == 1050000.0
         assert parsed.price_max == 1050000.0
         assert parsed.sale_method == "Auction"
+
+    @patch("requests.get")
+    def test_public_domain_web_feed_next_data_extraction(self, mock_get):
+        """Tests live public Domain.com.au __NEXT_DATA__ suburb feed ingestion when DOMAIN_API_KEY is unset."""
+        import json
+
+        next_data_payload = {
+            "props": {
+                "pageProps": {
+                    "componentProps": {
+                        "listingsMap": {
+                            "201999111": {
+                                "id": 201999111,
+                                "listingModel": {
+                                    "id": 201999111,
+                                    "url": "/24-harcrest-boulevard-wantirna-south-vic-3152-201999111",
+                                    "price": "$990,000 - $1,060,000",
+                                    "headline": "North-Facing 780sqm Allotment in Harcrest Estate with 18m Frontage",
+                                    "address": {
+                                        "street": "24 Harcrest Boulevard",
+                                        "suburb": "WANTIRNA SOUTH",
+                                        "state": "VIC",
+                                        "postcode": "3152",
+                                    },
+                                    "features": {
+                                        "propertyType": "house",
+                                        "propertyTypeFormatted": "House",
+                                        "landSize": 780,
+                                        "landUnit": "m²",
+                                    },
+                                    "tags": {"tagText": "Private Sale"},
+                                    "branding": {"agencyName": "Barry Plant Wantirna"},
+                                    "images": ["https://bucket-api.domain.com.au/v1/bucket/image/live1.jpg"],
+                                },
+                            },
+                            "201999222": {
+                                "id": 201999222,
+                                "listingModel": {
+                                    "id": 201999222,
+                                    "url": "/99-sold-street-wantirna-south-vic-3152-201999222",
+                                    "price": "Under Offer",
+                                    "address": {
+                                        "street": "99 Sold Street",
+                                        "suburb": "WANTIRNA SOUTH",
+                                        "state": "VIC",
+                                        "postcode": "3152",
+                                    },
+                                    "features": {"propertyType": "house", "landSize": 750},
+                                    "tags": {"tagText": "Under Offer"},
+                                    "branding": {"agencyName": "Ray White"},
+                                },
+                            },
+                            "201999333": {
+                                "id": 201999333,
+                                "listingModel": {
+                                    "id": 201999333,
+                                    "url": "/5-other-suburb-scoresby-vic-3179-201999333",
+                                    "price": "$950,000",
+                                    "address": {
+                                        "street": "5 Other Street",
+                                        "suburb": "SCORESBY",
+                                        "state": "VIC",
+                                        "postcode": "3179",
+                                    },
+                                    "features": {"propertyType": "house", "landSize": 750},
+                                },
+                            },
+                        }
+                    }
+                }
+            }
+        }
+
+        html_body = (
+            '<!DOCTYPE html><html><head>'
+            f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(next_data_payload)}</script>'
+            "</head><body></body></html>"
+        )
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = html_body
+        mock_get.return_value = mock_resp
+
+        fetcher = DomainFetcher(api_key=None)
+        listings = fetcher.fetch_suburb_listings(
+            suburb="Wantirna South",
+            postcode="3152",
+            property_types=["house", "land"],
+            min_price=500000.0,
+            max_price=1100000.0,
+            min_land_size=650.0,
+        )
+
+        # Surrounds ("SCORESBY") must be dropped; 2 Wantirna South listings normalized (1 Available, 1 Under Offer)
+        assert len(listings) == 2
+        active = next(l for l in listings if l.id == "201999111")
+        under_offer = next(l for l in listings if l.id == "201999222")
+
+        assert active.status == "Available"
+        assert active.address == "24 Harcrest Boulevard"
+        assert active.land_size_sqm == 780.0
+        assert active.estimated_frontage == 18.0
+        assert active.facing_direction == "North"
+        assert active.listing_url == "https://www.domain.com.au/24-harcrest-boulevard-wantirna-south-vic-3152-201999111"
+        assert "sample-" not in active.listing_url
+
+        assert under_offer.status == "Under Offer"

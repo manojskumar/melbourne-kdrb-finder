@@ -154,3 +154,44 @@ class TestEmailNotifier:
 
         # Assert 2
         assert "Unspecified" in card_unspecified
+
+    def test_github_actions_fails_fast_when_resend_api_key_missing(self, base_config, sample_raw_house):
+        """Regression test: In GitHub Actions (GITHUB_ACTIONS=true), missing RESEND_API_KEY must return False (fail-fast) rather than silently returning True."""
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+        prop = evaluator.evaluate(sample_raw_house)
+
+        with patch.dict("os.environ", {"GITHUB_ACTIONS": "true", "RESEND_API_KEY": ""}, clear=False):
+            success = notifier.dispatch_alert([prop], alert_mode="listing", is_adhoc_run=True)
+
+        assert success is False
+        assert notifier.sent_via_resend is False
+        assert "RESEND_API_KEY secret is not configured" in (notifier.last_error or "")
+
+    def test_fails_fast_when_recipient_email_missing_with_api_key(self, base_config, sample_raw_house):
+        """Regression test: When RESEND_API_KEY is present but RECIPIENT_EMAIL is blank, dispatch_alert must return False with clear error."""
+        with patch.dict("os.environ", {"RECIPIENT_EMAIL": ""}, clear=False):
+            notifier = EmailNotifier(api_key="re_valid_key", recipient_email="")
+            evaluator = PropertyEvaluator(base_config)
+            prop = evaluator.evaluate(sample_raw_house)
+            success = notifier.dispatch_alert([prop], alert_mode="listing")
+
+        assert success is False
+        assert "RECIPIENT_EMAIL is not configured" in (notifier.last_error or "")
+
+    def test_digest_html_distinguishes_live_vs_sample_feed_banner(self, base_config, sample_raw_house):
+        """Verifies the email digest banner explicitly labels Live Market Feed vs Offline Demo Sample Feed."""
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+
+        # 1. Live URL
+        sample_raw_house.listing_url = "https://www.domain.com.au/18-sovereign-way-wantirna-south-vic-3152-201999111"
+        live_prop = evaluator.evaluate(sample_raw_house)
+        live_html = notifier._render_digest_html([live_prop])
+        assert "Live Market Feed Active" in live_html
+
+        # 2. Sample URL
+        sample_raw_house.listing_url = "https://www.domain.com.au/sample-ws-101"
+        sample_prop = evaluator.evaluate(sample_raw_house)
+        sample_html = notifier._render_digest_html([sample_prop])
+        assert "Offline Demo Sample Feed Active" in sample_html
