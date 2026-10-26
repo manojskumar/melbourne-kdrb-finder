@@ -1,25 +1,65 @@
 {
   "min_land_size": 650,
-  "min_frontage_meters": 16.0,
-  "min_depth_meters": 36.0,
+  "min_frontage_meters": 16,
+  "min_depth_meters": 36,
   "prefer_rectangular_allotment": true,
   "max_price": 1100000,
   "min_price": 500000,
-  "preferred_facing_direction": "North",
+  "preferred_facing_direction": "South",
   "property_types": [
     "house",
     "land"
   ],
   "alert_mode": "listing",
   "suburbs": [
-    { "name": "Wantirna South", "postcode": "3152", "priority": 1, "benchmark_land_sqm": 1250 },
-    { "name": "Glen Waverley", "postcode": "3150", "priority": 2, "benchmark_land_sqm": 1650 },
-    { "name": "Wheelers Hill", "postcode": "3150", "priority": 3, "benchmark_land_sqm": 1350 },
-    { "name": "Mount Waverley", "postcode": "3149", "priority": 4, "benchmark_land_sqm": 1650 },
-    { "name": "Wantirna", "postcode": "3152", "priority": 5, "benchmark_land_sqm": 1150 },
-    { "name": "Rowville", "postcode": "3178", "priority": 6, "benchmark_land_sqm": 1000 },
-    { "name": "Lysterfield", "postcode": "3156", "priority": 7, "benchmark_land_sqm": 950 },
-    { "name": "Burwood East", "postcode": "3151", "priority": 8, "benchmark_land_sqm": 1450 }
+    {
+      "name": "Wantirna South",
+      "postcode": "3152",
+      "priority": 1,
+      "benchmark_land_sqm": 1250
+    },
+    {
+      "name": "Glen Waverley",
+      "postcode": "3150",
+      "priority": 2,
+      "benchmark_land_sqm": 1650
+    },
+    {
+      "name": "Wheelers Hill",
+      "postcode": "3150",
+      "priority": 3,
+      "benchmark_land_sqm": 1350
+    },
+    {
+      "name": "Mount Waverley",
+      "postcode": "3149",
+      "priority": 4,
+      "benchmark_land_sqm": 1650
+    },
+    {
+      "name": "Wantirna",
+      "postcode": "3152",
+      "priority": 5,
+      "benchmark_land_sqm": 1150
+    },
+    {
+      "name": "Rowville",
+      "postcode": "3178",
+      "priority": 6,
+      "benchmark_land_sqm": 1000
+    },
+    {
+      "name": "Lysterfield",
+      "postcode": "3156",
+      "priority": 7,
+      "benchmark_land_sqm": 950
+    },
+    {
+      "name": "Burwood East",
+      "postcode": "3151",
+      "priority": 8,
+      "benchmark_land_sqm": 1450
+    }
   ],
   "localities": [
     "Sovereign Crescent",
@@ -27,13 +67,11 @@
     "Harcrest Estate",
     "Cathies Lane",
     "Templeton Primary",
-    "Templeton",
     "Golden Mile",
     "Jells Park",
     "Carrington Estate",
     "Knox School",
-    "Caulfield Grammar",
-    "Wesley College"
+    "Caulfield Grammar"
   ],
   "builder_models": [
     {
@@ -51,7 +89,7 @@
       "squares": 54,
       "sqm": 502,
       "min_width": 15.6,
-      "min_depth": 34.0,
+      "min_depth": 34,
       "turnkey_cost": 1000000
     },
     {
@@ -59,8 +97,8 @@
       "model": "Nouvelle 57",
       "squares": 57,
       "sqm": 530,
-      "min_width": 16.0,
-      "min_depth": 36.0,
+      "min_width": 16,
+      "min_depth": 36,
       "turnkey_cost": 1300000
     },
     {
@@ -69,7 +107,7 @@
       "squares": 64,
       "sqm": 595,
       "min_width": 16.5,
-      "min_depth": 37.0,
+      "min_depth": 37,
       "turnkey_cost": 1500000
     },
     {
