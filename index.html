@@ -169,9 +169,100 @@
 
       <!-- Priority Localities / Elite Pockets -->
       <div class="pt-4 border-t border-slate-800">
-        <label class="block text-sm font-bold text-white mb-1">5. Priority Localities &amp; Elite Pockets (Comma Separated)</label>
-        <p class="text-xs text-slate-400 mb-2">Streets and estates that receive full prestige confidence scores (avoids secondary pocket penalty):</p>
-        <textarea id="localities" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-blue-500">Sovereign Crescent, Sovereign Crest, Harcrest Estate, Cathies Lane, Templeton Primary, Golden Mile, Jells Park, Carrington Estate, Knox School, Caulfield Grammar</textarea>
+        <div class="flex items-center justify-between mb-1">
+          <label class="block text-sm font-bold text-white">5. Priority Localities &amp; Elite Pockets</label>
+          <span class="text-xs text-blue-400 font-semibold" id="localities-count">11 Selected</span>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Prestige streets, enclaves, and school zones that receive full confidence scores (+5 to +10 boost, avoids secondary pocket penalty):</p>
+        
+        <div id="localities-checkboxes" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 mb-3">
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Sovereign Crescent" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Sovereign Crescent</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wantirna South</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Sovereign Crest" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Sovereign Crest</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wantirna South</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Harcrest Estate" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Harcrest Estate</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wantirna South</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Cathies Lane" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Cathies Lane</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wantirna South</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Templeton Primary" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Templeton Primary</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wantirna</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Golden Mile" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Golden Mile</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wheelers Hill</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Jells Park" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Jells Park</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wheelers Hill</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Carrington Estate" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Carrington Estate</div>
+              <div class="text-[10px] text-slate-500 font-normal">Lysterfield</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Knox School" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Knox School</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wantirna South</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Caulfield Grammar" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Caulfield Grammar</div>
+              <div class="text-[10px] text-slate-500 font-normal">Wheelers Hill</div>
+            </div>
+          </label>
+          <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700">
+            <input type="checkbox" name="locality" value="Wesley College" checked class="rounded text-blue-500">
+            <div class="truncate">
+              <div class="text-white font-medium truncate">Wesley College</div>
+              <div class="text-[10px] text-slate-500 font-normal">Glen Waverley</div>
+            </div>
+          </label>
+        </div>
+
+        <!-- Add Custom Pocket Input -->
+        <div class="flex items-center gap-2">
+          <input type="text" id="new-locality-input" placeholder="Add custom pocket / street (e.g. Waverley Park)..." class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-blue-500">
+          <button type="button" id="btn-add-locality" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold transition-colors">+ Add Pocket</button>
+        </div>
+
+        <!-- Backwards-compatible input synchronized with checkboxes -->
+        <input type="hidden" id="localities" value="Sovereign Crescent, Sovereign Crest, Harcrest Estate, Cathies Lane, Templeton Primary, Golden Mile, Jells Park, Carrington Estate, Knox School, Caulfield Grammar, Wesley College">
       </div>
 
       <!-- Property Type & Preferences -->
@@ -292,9 +383,80 @@
       if (resEl) resEl.value = localStorage.getItem("kdrb_resend_key") || "";
       const domEl = document.getElementById("domain-key");
       if (domEl) domEl.value = localStorage.getItem("kdrb_domain_key") || "";
+      
+      document.getElementById("localities-checkboxes")?.addEventListener("change", (e) => {
+        if (e.target && e.target.name === "locality") {
+          syncLocalitiesInput();
+        }
+      });
+
+      document.getElementById("btn-add-locality")?.addEventListener("click", () => {
+        const input = document.getElementById("new-locality-input");
+        if (input && input.value.trim()) {
+          addLocalityCheckbox(input.value.trim(), true);
+          input.value = "";
+        }
+      });
+
+      document.getElementById("new-locality-input")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const input = document.getElementById("new-locality-input");
+          if (input && input.value.trim()) {
+            addLocalityCheckbox(input.value.trim(), true);
+            input.value = "";
+          }
+        }
+      });
+
       loadLocalConfig();
       fetchFeedbackList();
     });
+
+    function updateLocalitiesCount() {
+      const checked = (typeof document.querySelectorAll === "function") 
+        ? Array.from(document.querySelectorAll('input[name="locality"]:checked')).map(el => el.value) 
+        : [];
+      const countEl = document.getElementById("localities-count");
+      if (countEl) countEl.textContent = `${checked.length} Selected`;
+    }
+
+    function syncLocalitiesInput() {
+      const checked = (typeof document.querySelectorAll === "function") 
+        ? Array.from(document.querySelectorAll('input[name="locality"]:checked')).map(el => el.value) 
+        : [];
+      const locInput = document.getElementById("localities");
+      if (locInput) locInput.value = checked.join(", ");
+      updateLocalitiesCount();
+    }
+
+    function addLocalityCheckbox(name, checked = true) {
+      name = name.trim();
+      if (!name) return;
+      if (typeof document.querySelectorAll === "function") {
+        const existing = Array.from(document.querySelectorAll('input[name="locality"]')).find(
+          el => el.value.toLowerCase() === name.toLowerCase()
+        );
+        if (existing) {
+          existing.checked = checked;
+          syncLocalitiesInput();
+          return;
+        }
+      }
+      const container = document.getElementById("localities-checkboxes");
+      if (!container) return;
+      const label = document.createElement("label");
+      label.className = "flex items-center gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-lg cursor-pointer text-xs font-semibold hover:border-slate-700";
+      label.innerHTML = `
+        <input type="checkbox" name="locality" value="${name}" ${checked ? 'checked' : ''} class="rounded text-blue-500">
+        <div class="truncate">
+          <div class="text-white font-medium truncate">${name}</div>
+          <div class="text-[10px] text-slate-500 font-normal">Custom Pocket</div>
+        </div>
+      `;
+      container.appendChild(label);
+      syncLocalitiesInput();
+    }
 
     function applyConfigToForm(cfg) {
       if (!cfg || typeof cfg !== "object") return;
@@ -308,7 +470,21 @@
       }
 
       if (cfg.localities && Array.isArray(cfg.localities)) {
-        document.getElementById("localities").value = cfg.localities.join(", ");
+        const locInput = document.getElementById("localities");
+        if (locInput) locInput.value = cfg.localities.join(", ");
+        const activeLocalities = new Set(cfg.localities.map(l => l.toLowerCase().trim()));
+        if (typeof document.querySelectorAll === "function") {
+          const existingValues = new Set(Array.from(document.querySelectorAll('input[name="locality"]')).map(el => el.value.toLowerCase().trim()));
+          cfg.localities.forEach(loc => {
+            if (loc && !existingValues.has(loc.toLowerCase().trim())) {
+              addLocalityCheckbox(loc, true);
+            }
+          });
+          document.querySelectorAll('input[name="locality"]').forEach(el => {
+            el.checked = activeLocalities.has(el.value.toLowerCase().trim());
+          });
+          updateLocalitiesCount();
+        }
       }
 
       if (cfg.preferred_facing_direction) {
@@ -415,7 +591,16 @@
         benchmark_land_sqm: suburbMap[s]?.benchmark || 1200
       }));
 
-      const localities = document.getElementById("localities").value.split(",").map(s => s.trim()).filter(Boolean);
+      const allLocCheckboxes = (typeof document.querySelectorAll === "function") ? document.querySelectorAll('input[name="locality"]') : [];
+      let localities = [];
+      if (allLocCheckboxes && allLocCheckboxes.length > 0) {
+        localities = Array.from(document.querySelectorAll('input[name="locality"]:checked')).map(el => el.value);
+      } else {
+        const locEl = document.getElementById("localities");
+        if (locEl && locEl.value) {
+          localities = locEl.value.split(",").map(s => s.trim()).filter(Boolean);
+        }
+      }
       const propTypes = [];
       if (document.getElementById("type-house").checked) propTypes.push("house");
       if (document.getElementById("type-land").checked) propTypes.push("land");
