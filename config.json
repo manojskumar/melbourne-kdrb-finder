@@ -110,5 +110,6 @@
     }
   ],
   "demolition_cost_estimate": 25000,
-  "prefer_private_sale": true
+  "prefer_private_sale": true,
+  "recipient_email": "mankum16@gmail.com"
 }
