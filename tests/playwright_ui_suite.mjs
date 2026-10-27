@@ -40,6 +40,66 @@ async function setupBaseRoutes(page) {
         const urlObj = new URL(req.url());
         const pathname = urlObj.pathname === '/' ? '/index.html' : urlObj.pathname;
 
+        if (pathname === '/api/feedback' || pathname === '/feedback' || pathname.startsWith('/feedback')) {
+            const rawBody = req.postData() || '';
+            const out = execFileSync(
+                PYTHON_BIN,
+                [
+                    path.join(REPO_ROOT, 'tests', 'test_ui_playwright.py'),
+                    '--invoke-handler',
+                    WORKSPACE_DIR,
+                    pathname + (urlObj.search || ''),
+                    req.method(),
+                ],
+                {
+                    input: rawBody,
+                    encoding: 'utf8',
+                    cwd: WORKSPACE_DIR,
+                }
+            );
+            const envelope = JSON.parse(out.trim());
+            if (envelope.html) {
+                await route.fulfill({
+                    status: envelope.status_code,
+                    contentType: 'text/html; charset=utf-8',
+                    body: envelope.html,
+                });
+            } else {
+                await route.fulfill({
+                    status: envelope.status_code,
+                    contentType: 'application/json; charset=utf-8',
+                    body: JSON.stringify(envelope.body),
+                });
+            }
+            return;
+        }
+
+        if (req.method() === 'POST' && pathname === '/api/run-adhoc') {
+            const rawBody = req.postData() || '{}';
+            const out = execFileSync(
+                PYTHON_BIN,
+                [
+                    path.join(REPO_ROOT, 'tests', 'test_ui_playwright.py'),
+                    '--invoke-handler',
+                    WORKSPACE_DIR,
+                    pathname,
+                    'POST',
+                ],
+                {
+                    input: rawBody,
+                    encoding: 'utf8',
+                    cwd: WORKSPACE_DIR,
+                }
+            );
+            const envelope = JSON.parse(out.trim());
+            await route.fulfill({
+                status: envelope.status_code,
+                contentType: 'application/json; charset=utf-8',
+                body: JSON.stringify(envelope.body),
+            });
+            return;
+        }
+
         if (req.method() === 'GET') {
             const safeRel = pathname.replace(/^\/+/, '');
             const filePath = path.join(WORKSPACE_DIR, safeRel);
@@ -57,30 +117,6 @@ async function setupBaseRoutes(page) {
                 return;
             }
             await route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' });
-            return;
-        }
-
-        if (req.method() === 'POST' && pathname === '/api/run-adhoc') {
-            const rawBody = req.postData() || '{}';
-            const out = execFileSync(
-                PYTHON_BIN,
-                [
-                    path.join(REPO_ROOT, 'tests', 'test_ui_playwright.py'),
-                    '--invoke-handler',
-                    WORKSPACE_DIR,
-                ],
-                {
-                    input: rawBody,
-                    encoding: 'utf8',
-                    cwd: WORKSPACE_DIR,
-                }
-            );
-            const envelope = JSON.parse(out.trim());
-            await route.fulfill({
-                status: envelope.status_code,
-                contentType: 'application/json; charset=utf-8',
-                body: JSON.stringify(envelope.body),
-            });
             return;
         }
 
@@ -504,6 +540,41 @@ async function runPlaywrightSuite() {
             assert.ok(bodyText.includes('Nouvelle 57'), 'Expected Metricon Nouvelle 57 in digest');
             assert.ok(bodyText.includes('Nouvelle 64'), 'Expected Metricon Nouvelle 64 in digest');
             assert.ok(bodyText.includes('Lark 60+'), 'Expected Singh Homes Lark 60+ in digest');
+        });
+
+        await runTest('test_11_feedback_like_dislike_email_links_and_ui_panels', async (page) => {
+            // 1. Verify rendered email digest contains like and dislike buttons with correct query params
+            await page.goto(`${BASE_URL}/last_email_preview.html`, { waitUntil: 'domcontentloaded' });
+            const allHrefs = await page.$$eval('a', (anchors) => anchors.map((a) => a.getAttribute('href') || ''));
+
+            assert.ok(
+                allHrefs.some((h) => h.includes('/feedback?action=like')),
+                'Expected Like/Shortlist link in email card'
+            );
+            assert.ok(
+                allHrefs.some((h) => h.includes('/feedback?action=dislike')),
+                'Expected Dislike/Remove link in email card'
+            );
+
+            // 2. Click the Like link and verify confirmation page loads
+            const likeLink = allHrefs.find((h) => h.includes('/feedback?action=like'));
+            await page.goto(likeLink, { waitUntil: 'domcontentloaded' });
+            const confirmationText = await page.textContent('body');
+            assert.ok(
+                confirmationText.includes('Property Shortlisted') || confirmationText.includes('SHORTLISTED'),
+                'Expected Property Shortlisted confirmation page'
+            );
+
+            // 3. Navigate back to Control Panel index.html and verify the feedback section exists and reflects updates
+            await page.goto(`${BASE_URL}/index.html`, { waitUntil: 'domcontentloaded' });
+            const feedbackSection = await page.$('#feedback-section');
+            assert.ok(feedbackSection !== null, 'Expected #feedback-section in Control Panel UI');
+
+            const shortlistContainer = await page.$('#shortlist-container');
+            assert.ok(shortlistContainer !== null, 'Expected #shortlist-container in Control Panel UI');
+
+            const dislikedContainer = await page.$('#disliked-container');
+            assert.ok(dislikedContainer !== null, 'Expected #disliked-container in Control Panel UI');
         });
     } finally {
         await context.close();

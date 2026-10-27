@@ -54,17 +54,18 @@ class TestEmailNotifier:
 
     def test_local_preview_fallback_when_no_api_key(self, base_config, sample_raw_house, tmp_path):
         # Arrange: No Resend API key configured
-        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
-        evaluator = PropertyEvaluator(base_config)
-        prop = evaluator.evaluate(sample_raw_house)
+        with patch.dict("os.environ", {"RESEND_API_KEY": ""}, clear=False):
+            notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+            evaluator = PropertyEvaluator(base_config)
+            prop = evaluator.evaluate(sample_raw_house)
 
-        # Act
-        with patch("os.getcwd", return_value=str(tmp_path)):
-            success = notifier.dispatch_alert([prop], alert_mode="listing")
+            # Act
+            with patch("os.getcwd", return_value=str(tmp_path)):
+                success = notifier.dispatch_alert([prop], alert_mode="listing")
 
-        # Assert: Writes local file without crashing
-        assert success is True
-        assert os.path.exists(os.path.join(str(tmp_path), "last_email_preview.html"))
+            # Assert: Writes local file without crashing
+            assert success is True
+            assert os.path.exists(os.path.join(str(tmp_path), "last_email_preview.html"))
 
     def test_alert_mode_silence_zero_properties_skips_dispatch(self):
         # Arrange: alert_mode is 'silence' and 0 matching properties
@@ -157,11 +158,10 @@ class TestEmailNotifier:
 
     def test_github_actions_fails_fast_when_resend_api_key_missing(self, base_config, sample_raw_house):
         """Regression test: In GitHub Actions (GITHUB_ACTIONS=true), missing RESEND_API_KEY must return False (fail-fast) rather than silently returning True."""
-        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
-        evaluator = PropertyEvaluator(base_config)
-        prop = evaluator.evaluate(sample_raw_house)
-
         with patch.dict("os.environ", {"GITHUB_ACTIONS": "true", "RESEND_API_KEY": ""}, clear=False):
+            notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+            evaluator = PropertyEvaluator(base_config)
+            prop = evaluator.evaluate(sample_raw_house)
             success = notifier.dispatch_alert([prop], alert_mode="listing", is_adhoc_run=True)
 
         assert success is False

@@ -232,6 +232,52 @@
       <!-- Feedback / Log Message -->
       <div id="status-box" class="hidden rounded-xl p-4 text-xs font-semibold"></div>
     </div>
+
+    <!-- Property Feedback & Alerts Preferences (Shortlist & Dismissed Lists) -->
+    <div id="feedback-section" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 mb-8 shadow-2xl">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b border-slate-800">
+        <div>
+          <div class="inline-flex items-center gap-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider mb-2">
+            <span>⭐</span>
+            <span>Alert Feedback Engine</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">Shortlist &amp; Hidden Properties</h2>
+          <p class="text-slate-400 text-xs mt-1">Properties you liked (👍) remain active in ongoing daily alerts; disliked properties (👎) are permanently suppressed.</p>
+        </div>
+        <button id="btn-refresh-feedback" onclick="fetchFeedbackList()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+          Refresh Lists
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Shortlisted Column -->
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-emerald-400 flex items-center gap-1.5">
+              <span>👍</span> Shortlisted Targets (<span id="shortlist-count">0</span>)
+            </h3>
+            <span class="text-[10px] text-slate-500 font-medium">Included ongoing</span>
+          </div>
+          <div id="shortlist-container" class="space-y-2 text-xs">
+            <div class="text-slate-500 italic p-3 text-center border border-dashed border-slate-800 rounded-lg">No shortlisted properties yet. Click 👍 in email alert cards.</div>
+          </div>
+        </div>
+
+        <!-- Disliked Column -->
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-rose-400 flex items-center gap-1.5">
+              <span>👎</span> Dismissed / Hidden (<span id="disliked-count">0</span>)
+            </h3>
+            <span class="text-[10px] text-slate-500 font-medium">Excluded ongoing</span>
+          </div>
+          <div id="disliked-container" class="space-y-2 text-xs">
+            <div class="text-slate-500 italic p-3 text-center border border-dashed border-slate-800 rounded-lg">No dismissed properties. Click 👎 in email alert cards.</div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -247,6 +293,7 @@
       const domEl = document.getElementById("domain-key");
       if (domEl) domEl.value = localStorage.getItem("kdrb_domain_key") || "";
       loadLocalConfig();
+      fetchFeedbackList();
     });
 
     function applyConfigToForm(cfg) {
@@ -595,6 +642,103 @@
         }
       } catch (e) {
         showStatus(`❌ Error fetching config: ${escapeHtml(e.message)}`, "error");
+      }
+    }
+
+    async function fetchFeedbackList() {
+      try {
+        const res = await fetch("/api/feedback", { cache: "no-store" });
+        if (res && res.status === 200) {
+          const resp = await res.json();
+          renderFeedbackStore(resp.data);
+        }
+      } catch (_) {
+        // Handled silently if opened via file:// protocol
+      }
+    }
+
+    function renderFeedbackStore(store) {
+      if (!store) return;
+      const shortlisted = store.shortlisted || {};
+      const disliked = store.disliked || {};
+
+      const shortKeys = Object.keys(shortlisted);
+      const disKeys = Object.keys(disliked);
+
+      const countShortEl = document.getElementById("shortlist-count");
+      const countDisEl = document.getElementById("disliked-count");
+      if (countShortEl) countShortEl.innerText = shortKeys.length;
+      if (countDisEl) countDisEl.innerText = disKeys.length;
+
+      const shortContainer = document.getElementById("shortlist-container");
+      if (shortContainer) {
+        if (shortKeys.length === 0) {
+          shortContainer.innerHTML = '<div class="text-slate-500 italic p-3 text-center border border-dashed border-slate-800 rounded-lg">No shortlisted properties yet. Click 👍 in email alert cards.</div>';
+        } else {
+          shortContainer.innerHTML = shortKeys.map(k => {
+            const item = shortlisted[k];
+            const addr = escapeHtml(item.address || k);
+            const sub = escapeHtml(item.suburb || "");
+            const pc = escapeHtml(item.postcode || "");
+            const id = escapeHtml(item.id || "");
+            return `
+              <div class="flex items-center justify-between p-2.5 bg-slate-900 border border-emerald-950 rounded-lg gap-2">
+                <div class="overflow-hidden">
+                  <div class="font-bold text-slate-200 truncate">${addr}</div>
+                  <div class="text-[11px] text-slate-400">${sub} ${pc}</div>
+                </div>
+                <button onclick="removeFeedbackItem('${encodeURIComponent(item.address || "")}', '${encodeURIComponent(item.suburb || "")}', '${encodeURIComponent(item.id || "")}')" class="shrink-0 text-[11px] text-slate-400 hover:text-rose-400 bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded transition-colors" title="Remove from shortlist">
+                  Undo
+                </button>
+              </div>
+            `;
+          }).join("");
+        }
+      }
+
+      const disContainer = document.getElementById("disliked-container");
+      if (disContainer) {
+        if (disKeys.length === 0) {
+          disContainer.innerHTML = '<div class="text-slate-500 italic p-3 text-center border border-dashed border-slate-800 rounded-lg">No dismissed properties. Click 👎 in email alert cards.</div>';
+        } else {
+          disContainer.innerHTML = disKeys.map(k => {
+            const item = disliked[k];
+            const addr = escapeHtml(item.address || k);
+            const sub = escapeHtml(item.suburb || "");
+            const pc = escapeHtml(item.postcode || "");
+            return `
+              <div class="flex items-center justify-between p-2.5 bg-slate-900 border border-rose-950 rounded-lg gap-2">
+                <div class="overflow-hidden">
+                  <div class="font-bold text-slate-200 truncate">${addr}</div>
+                  <div class="text-[11px] text-slate-400">${sub} ${pc}</div>
+                </div>
+                <button onclick="removeFeedbackItem('${encodeURIComponent(item.address || "")}', '${encodeURIComponent(item.suburb || "")}', '${encodeURIComponent(item.id || "")}')" class="shrink-0 text-[11px] text-slate-400 hover:text-emerald-400 bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded transition-colors" title="Unblock property">
+                  Unblock
+                </button>
+              </div>
+            `;
+          }).join("");
+        }
+      }
+    }
+
+    async function removeFeedbackItem(encAddress, encSuburb, encId) {
+      try {
+        const address = decodeURIComponent(encAddress || "");
+        const suburb = decodeURIComponent(encSuburb || "");
+        const id = decodeURIComponent(encId || "");
+        const res = await fetch("/api/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "undo", address, suburb, id })
+        });
+        if (res && res.status === 200) {
+          const resp = await res.json();
+          renderFeedbackStore(resp.data);
+          showStatus("✅ Preference updated.", "success");
+        }
+      } catch (e) {
+        showStatus("❌ Failed to update preference.", "error");
       }
     }
   </script>

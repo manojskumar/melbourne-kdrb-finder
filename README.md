@@ -2,7 +2,7 @@
 
 [![Daily Alert Schedule](https://img.shields.io/badge/Schedule-6%3A00%20AM%20AEDT%20%2B%20Ad--Hoc-blue?style=flat-square&logo=githubactions)](https://github.com)
 [![ResCode Standard B29](https://img.shields.io/badge/ResCode-Clause%2055%20Garden%20Area-emerald?style=flat-square)](https://planning.vic.gov.au)
-[![Tests](https://img.shields.io/badge/Tests-146%2F146%20Passing-success?style=flat-square&logo=pytest)](https://docs.pytest.org)
+[![Tests](https://img.shields.io/badge/Tests-198%2F198%20Passing-success?style=flat-square&logo=pytest)](https://docs.pytest.org)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-orange?style=flat-square)](https://github.com)
 
 An automated property intelligence pipeline and valuation engine tailored for identifying knockdown-rebuild (KDRB) allotments and titled residential land across **South East Melbourne's premier family corridors** (Wantirna South, Glen Waverley, Wheelers Hill, Mount Waverley, Wantirna, Rowville, Lysterfield, Burwood East).
@@ -18,6 +18,7 @@ Every candidate allotment is measured against the physical building envelopes of
 * **Dual Solar Orientation (+10 pts Bonus):** NLP parser distinguishes **North Front** (street entrance) from **North Rear** (sunny backyard aspect per ResCode Standard B29).
 * **Topography Site Fall Detection:** Detects steep fall, sloping blocks, or retaining wall requirements, attaching an advisory badge (`⚠️ Topography: Site Fall Detected (Recommend +$50k Site Cost Buffer)`).
 * **Statement of Information (SOI) Unmasking:** Reveals hidden agent price guides from `priceFrom`/`priceTo` when public display strings show *"Contact Agent"* or *"Auction"*.
+* **Interactive Thumbs Up (👍) / Thumbs Down (👎) Email Controls:** Each listing card includes 1-click action buttons. Clicking **👍 Shortlist** permanently retains the property in ongoing alert digests (even when seen-listings suppression is active). Clicking **👎 Dislike** permanently suppresses the listing across all ongoing alert emails. Choices are stored with address normalization in `property_feedback.json`.
 * **Daily 6:00 AM AEDT Schedule + On-Demand Ad-Hoc Trigger:** Runs automatically every morning at 6:00 AM AEDT or immediately on demand via the **`⚡ Run Scheduler Ad-Hoc Now`** button in the web portal or `--adhoc` CLI flag.
 
 ---
@@ -230,13 +231,15 @@ melbourne-kdrb-finder/
 │   ├── models.py                # Pydantic data schemas & contracts
 │   ├── fetcher.py               # Ingestion, SOI unmasking & solar parser
 │   ├── evaluator.py             # Gatekeeper, builder envelope & risk services
-│   ├── notifier.py              # Resend email builder with XSS sanitization
-│   ├── server.py                # Local portal server & /api/run-adhoc endpoint
-│   └── main.py                  # CLI orchestration entrypoint (--test, --adhoc)
-├── tests/                       # 127 automated unit, security & integration tests
+│   ├── notifier.py              # Resend email builder with like/dislike action buttons
+│   ├── feedback.py              # Property shortlist & dislike feedback manager & store
+│   ├── server.py                # Local portal server & /api/run-adhoc, /feedback endpoints
+│   └── main.py                  # CLI orchestration entrypoint (--test, --adhoc, --feedback)
+├── tests/                       # 198 automated unit, security, integration & Playwright tests
 ├── config.json                  # Tunable search criteria (committed via UI)
 ├── seen_listings.json           # Deduplication state database
-├── index.html                   # Private web control panel
+├── property_feedback.json       # Shortlisted & dismissed properties preference store
+├── index.html                   # Private web control panel with shortlist & unblock UI
 ├── run_ui.sh                    # Local web server runner script (port 8080)
 ├── requirements.txt             # Python dependencies
 ├── .env.example                 # Environment variable template

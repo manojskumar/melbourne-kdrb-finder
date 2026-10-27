@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from src.fetcher import DomainFetcher
 from src.evaluator import PropertyEvaluator
 from src.notifier import EmailNotifier
+from src.feedback import load_feedback
 
 logging.basicConfig(
     level=logging.INFO,
@@ -88,6 +89,7 @@ def save_json(filepath: str, data):
 def run_pipeline(
     config_path: str = "config.json",
     state_path: str = "seen_listings.json",
+    feedback_path: str = "property_feedback.json",
     is_test: bool = False,
     is_adhoc: bool = False,
     config_override: dict = None,
@@ -114,9 +116,10 @@ def run_pipeline(
     seen_db = load_json(state_path, default={})
     initial_seen_ids = set(seen_db.keys())
 
+    feedback_store = load_feedback(feedback_path)
     recipient = os.getenv("RECIPIENT_EMAIL") or config.get("recipient_email") or ""
     fetcher = DomainFetcher(allow_sample_fallback=allow_sample_fallback)
-    evaluator = PropertyEvaluator(config)
+    evaluator = PropertyEvaluator(config, feedback_store=feedback_store)
     notifier = EmailNotifier(recipient_email=recipient)
 
     suburbs = config.get("suburbs", [])
@@ -181,8 +184,12 @@ def run_pipeline(
         # Ad-hoc on-demand run dispatches all active qualified stock immediately
         dispatch_list = qualified_properties
     elif alert_mode in ["heartbeat", "silence"]:
-        # Scheduled run only dispatches properties that were NOT seen before this run
-        dispatch_list = [p for p in qualified_properties if p.listing.id not in initial_seen_ids]
+        # Scheduled run only dispatches properties that were NOT seen before this run,
+        # EXCEPT shortlisted properties which MUST continue to appear in ongoing alert emails!
+        dispatch_list = [
+            p for p in qualified_properties
+            if (p.listing.id not in initial_seen_ids or p.is_shortlisted)
+        ]
     else:  # "listing" mode - dispatch all active stock matching criteria
         dispatch_list = qualified_properties
 
@@ -233,6 +240,7 @@ def main():
     parser = argparse.ArgumentParser(description="Melbourne SE KDRB Property Alert Scanner")
     parser.add_argument("--config", default="config.json", help="Path to configuration file")
     parser.add_argument("--state", default="seen_listings.json", help="Path to seen listings database")
+    parser.add_argument("--feedback", default="property_feedback.json", help="Path to user feedback store")
     parser.add_argument("--test", action="store_true", help="Run in test mode without committing state")
     parser.add_argument(
         "--adhoc",
@@ -250,6 +258,7 @@ def main():
     kwargs = {
         "config_path": args.config,
         "state_path": args.state,
+        "feedback_path": args.feedback,
         "is_test": args.test,
         "is_adhoc": is_adhoc,
     }

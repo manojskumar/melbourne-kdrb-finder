@@ -78,3 +78,5 @@ class EvaluatedProperty(BaseModel):
     flags: List[str] = Field(default_factory=list)
     passes_gate: bool = True
     gate_failure_reasons: List[str] = Field(default_factory=list)
+    is_shortlisted: bool = False
+    is_disliked: bool = False

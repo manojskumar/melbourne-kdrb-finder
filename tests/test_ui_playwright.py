@@ -101,22 +101,34 @@ def _mock_fetch_suburb_listings(
     return []
 
 
-def invoke_handler_in_memory(workspace_dir: str, raw_body: str) -> dict:
-    """Invoke KDRBPortalRequestHandler.do_POST in-memory against the isolated workspace."""
+def invoke_handler_in_memory(
+    workspace_dir: str,
+    raw_body: str,
+    req_path: str = "/api/run-adhoc",
+    req_method: str = "POST",
+) -> dict:
+    """Invoke KDRBPortalRequestHandler in-memory against the isolated workspace."""
     os.chdir(workspace_dir)
     body_bytes = raw_body.encode("utf-8")
-    captured: dict = {"status_code": 500, "body": {}}
+    captured: dict = {"status_code": 500, "body": {}, "html": ""}
 
     class InMemoryHandler(KDRBPortalRequestHandler):
         def __init__(self):
-            self.path = "/api/run-adhoc"
-            self.headers = {"Content-Length": str(len(body_bytes))}
+            self.path = req_path
+            self.headers = {
+                "Content-Length": str(len(body_bytes)),
+                "Content-Type": "application/json",
+            }
             self.rfile = io.BytesIO(body_bytes)
             self.wfile = io.BytesIO()
 
         def _send_json(self, status_code: int, data: dict):
             captured["status_code"] = status_code
             captured["body"] = data
+
+        def _send_html(self, status_code: int, html_content: str):
+            captured["status_code"] = status_code
+            captured["html"] = html_content
 
     def stubbed_run_pipeline(**kwargs):
         with (
@@ -134,7 +146,10 @@ def invoke_handler_in_memory(workspace_dir: str, raw_body: str) -> dict:
 
     with patch("src.server.run_pipeline", side_effect=stubbed_run_pipeline):
         handler = InMemoryHandler()
-        handler.do_POST()
+        if req_method.upper() == "GET":
+            handler.do_GET()
+        else:
+            handler.do_POST()
 
     return captured
 
@@ -199,6 +214,7 @@ def playwright_suite_run(tmp_path_factory: pytest.TempPathFactory) -> dict:
         "test_08_real_server_adhoc_and_email_preview_dom",
         "test_09_xss_sanitization_in_status_banner",
         "test_10_rendered_digest_links_and_valuation_table_in_browser",
+        "test_11_feedback_like_dislike_email_links_and_ui_panels",
     ],
 )
 def test_playwright_ui_scenario(playwright_suite_run: dict, scenario_id: str) -> None:
@@ -218,13 +234,15 @@ def test_playwright_generated_preview_artifact_and_prd_config(playwright_suite_r
     preview_html = preview_file.read_text(encoding="utf-8")
     assert "24 Sovereign Crescent, Wantirna South" in preview_html
     assert "88 Golden Mile Walk, Glen Waverley" in preview_html
-    assert "Playwright UI Suite Summary: 10/10 tests passed." in playwright_suite_run["stdout"]
+    assert "Playwright UI Suite Summary: 11/11 tests passed." in playwright_suite_run["stdout"]
 
 
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--invoke-handler":
         ws_dir = sys.argv[2]
+        req_path = sys.argv[3] if len(sys.argv) > 3 else "/api/run-adhoc"
+        req_method = sys.argv[4] if len(sys.argv) > 4 else "POST"
         raw_input = sys.stdin.read()
-        res = invoke_handler_in_memory(ws_dir, raw_input)
+        res = invoke_handler_in_memory(ws_dir, raw_input, req_path=req_path, req_method=req_method)
         print(json.dumps(res))
         sys.exit(0)

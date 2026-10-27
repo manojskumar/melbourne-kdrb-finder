@@ -21,6 +21,7 @@ from src.models import (
     BuilderModel,
     SuburbConfig,
 )
+from src.feedback import is_disliked, is_shortlisted, load_feedback
 
 logger = logging.getLogger(__name__)
 
@@ -376,8 +377,18 @@ class ConfidenceScorer:
 class PropertyEvaluator:
     """Facade / Coordinator coordinating the evaluation pipeline while preserving public signatures."""
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(
+        self,
+        config: Dict[str, Any],
+        feedback_store: Optional[Dict[str, Any]] = None,
+        feedback_path: Optional[str] = None,
+    ):
         self.config = config
+        self.feedback_store = (
+            feedback_store
+            if feedback_store is not None
+            else load_feedback(feedback_path)
+        )
         self.min_land_size = float(config.get("min_land_size", 650.0))
         self.max_price = float(config.get("max_price", 1100000.0))
         self.min_price = float(config.get("min_price", 500000.0))
@@ -427,6 +438,24 @@ class PropertyEvaluator:
         """Evaluates a raw listing against the 100% precision gate, builder models, and scoring."""
         # 1. Gatekeeper Validation
         passes_gate, reasons = self.gatekeeper.validate(listing)
+
+        # Check user feedback preferences (Shortlist / Dislike)
+        disliked = is_disliked(
+            address=listing.address,
+            suburb=listing.suburb,
+            listing_id=listing.id,
+            store=self.feedback_store,
+        )
+        shortlisted = is_shortlisted(
+            address=listing.address,
+            suburb=listing.suburb,
+            listing_id=listing.id,
+            store=self.feedback_store,
+        )
+
+        if disliked:
+            passes_gate = False
+            reasons.append("Disliked by user (suppressed from alerts)")
 
         # 2. Valuation & Financial Guidance
         valuation = self.valuation_service.calculate(listing)
@@ -485,6 +514,10 @@ class PropertyEvaluator:
             is_secondary_pocket=is_secondary_pocket,
         )
 
+        if shortlisted:
+            flags.insert(0, "⭐ User Shortlist: Selected for ongoing tracking")
+            confidence_score = min(100, confidence_score + 5)
+
         return EvaluatedProperty(
             listing=listing,
             confidence_score=confidence_score,
@@ -497,6 +530,8 @@ class PropertyEvaluator:
             flags=flags,
             passes_gate=passes_gate,
             gate_failure_reasons=reasons,
+            is_shortlisted=shortlisted,
+            is_disliked=disliked,
         )
 
     # Backward-compatible private delegators

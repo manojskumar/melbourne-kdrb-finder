@@ -12,7 +12,12 @@ logger = logging.getLogger(__name__)
 
 
 class EmailNotifier:
-    def __init__(self, api_key: Optional[str] = None, recipient_email: Optional[str] = None):
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        recipient_email: Optional[str] = None,
+        portal_base_url: Optional[str] = None,
+    ):
         self.api_key = (api_key or os.getenv("RESEND_API_KEY") or "").strip() or None
         self.recipient_email = (recipient_email or os.getenv("RECIPIENT_EMAIL") or "").strip()
         if not self.recipient_email and self.api_key:
@@ -20,6 +25,9 @@ class EmailNotifier:
         self.sender_email = (
             os.getenv("SENDER_EMAIL") or "KDRB Intelligence <onboarding@resend.dev>"
         ).strip()
+        self.portal_base_url = (
+            portal_base_url or os.getenv("PORTAL_BASE_URL") or "http://127.0.0.1:8080"
+        ).strip().rstrip("/")
         self.google_maps_key = os.getenv("GOOGLE_MAPS_API_KEY", "")
         self.sent_via_resend: bool = False
         self.last_error: Optional[str] = None
@@ -277,6 +285,24 @@ class EmailNotifier:
         street_view_url = html.escape(f"https://www.google.com/maps/search/?api=1&query={encoded_addr}")
         frontage_badge = "(Est.)" if l.is_frontage_estimated else "(Verified)"
 
+        # Feedback action URLs (Thumbs Up / Down)
+        enc_id = urllib.parse.quote_plus(l.id)
+        enc_addr = urllib.parse.quote_plus(l.address)
+        enc_suburb = urllib.parse.quote_plus(l.suburb)
+        enc_postcode = urllib.parse.quote_plus(l.postcode or "")
+        like_url = f"{self.portal_base_url}/feedback?action=like&id={enc_id}&address={enc_addr}&suburb={enc_suburb}&postcode={enc_postcode}"
+        dislike_url = f"{self.portal_base_url}/feedback?action=dislike&id={enc_id}&address={enc_addr}&suburb={enc_suburb}&postcode={enc_postcode}"
+        like_url_esc = html.escape(like_url)
+        dislike_url_esc = html.escape(dislike_url)
+
+        shortlist_badge = ""
+        if p.is_shortlisted:
+            shortlist_badge = """
+            <div style="position: absolute; top: 14px; right: 14px; background: #059669; color: white; font-weight: 800; font-size: 12px; padding: 6px 12px; border-radius: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.3); border: 1px solid #34d399;">
+              ⭐ SHORTLISTED
+            </div>
+            """
+
         return f"""
         <div style="background: white; border-radius: 16px; overflow: hidden; margin-bottom: 24px; border: 1px solid #cbd5e1; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
           <!-- Property Hero Image -->
@@ -285,6 +311,7 @@ class EmailNotifier:
             <div style="position: absolute; top: 14px; left: 14px; background: {badge_bg}; color: white; font-weight: 700; font-size: 12px; padding: 6px 12px; border-radius: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);">
               {badge_text}
             </div>
+            {shortlist_badge}
             <div style="position: absolute; bottom: 14px; right: 14px; background: rgba(15,23,42,0.85); backdrop-filter: blur(4px); color: white; font-weight: 700; font-size: 13px; padding: 6px 12px; border-radius: 8px;">
               {prop_type_esc} • {html.escape(l.sale_method)}
             </div>
@@ -370,6 +397,19 @@ class EmailNotifier:
               <a href="{street_view_url}" target="_blank" style="flex: 1; text-align: center; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
                 Google Street View 🔍
               </a>
+            </div>
+
+            <!-- Daily Alert Preferences & Feedback Controls (Thumbs Up / Down) -->
+            <div style="margin-top: 14px; padding: 12px 14px; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+              <span style="font-size: 12px; font-weight: 700; color: #475569;">Daily Alert Controls:</span>
+              <div style="display: flex; gap: 8px;">
+                <a href="{like_url_esc}" target="_blank" style="display: inline-block; background-color: #059669; color: #ffffff; padding: 7px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 700;">
+                  👍 Shortlist (Keep in Alerts)
+                </a>
+                <a href="{dislike_url_esc}" target="_blank" style="display: inline-block; background-color: #e11d48; color: #ffffff; padding: 7px 12px; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 700;">
+                  👎 Dislike (Remove from Alerts)
+                </a>
+              </div>
             </div>
           </div>
         </div>
