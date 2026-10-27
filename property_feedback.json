@@ -1,6 +1,47 @@
 {
   "version": "1.0",
-  "updated_at": null,
+  "updated_at": "2026-10-27T09:29:50.720970+00:00",
   "shortlisted": {},
-  "disliked": {}
+  "disliked": {
+    "21moonahrd_wantirnasouth": {
+      "id": "view-18216556",
+      "address": "21 Moonah Road",
+      "suburb": "Wantirna South",
+      "postcode": "3152",
+      "normalized_key": "21moonahrd_wantirnasouth",
+      "action": "dislike",
+      "timestamp": "2026-10-27T09:29:14.539838+00:00",
+      "notes": ""
+    },
+    "11wintertondr_wheelershill": {
+      "id": "view-17736425",
+      "address": "11 Winterton Drive",
+      "suburb": "Wheelers Hill",
+      "postcode": "3150",
+      "normalized_key": "11wintertondr_wheelershill",
+      "action": "dislike",
+      "timestamp": "2026-10-27T09:29:31.693898+00:00",
+      "notes": ""
+    },
+    "119wallacerd_wantirnasouth": {
+      "id": "view-18030803",
+      "address": "119 Wallace Road",
+      "suburb": "Wantirna South",
+      "postcode": "3152",
+      "normalized_key": "119wallacerd_wantirnasouth",
+      "action": "dislike",
+      "timestamp": "2026-10-27T09:29:42.169209+00:00",
+      "notes": ""
+    },
+    "58clarencerd_wantirna": {
+      "id": "view-17986657",
+      "address": "58 Clarence Road",
+      "suburb": "Wantirna",
+      "postcode": "3152",
+      "normalized_key": "58clarencerd_wantirna",
+      "action": "dislike",
+      "timestamp": "2026-10-27T09:29:50.720949+00:00",
+      "notes": ""
+    }
+  }
 }

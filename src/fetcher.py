@@ -125,9 +125,11 @@ class DomainFetcher:
             "-w",
             "\n__HTTP_STATUS__:%{http_code}",
         ]
+        if not url.startswith(("http://", "https://")):
+            return None
         for k, v in req_headers.items():
             cmd.extend(["-H", f"{k}: {v}"])
-        cmd.append(url)
+        cmd.extend(["--", url])
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 3)
             out = proc.stdout or ""
@@ -142,6 +144,8 @@ class DomainFetcher:
 
     def _fetch_via_playwright_browser(self, url: str, timeout: int = 15) -> Optional[_BrowserResponse]:
         """Tier 2 Fallback ('Browse Like a User'): Launches headless Playwright browser with stealth scripts."""
+        if not url.startswith(("http://", "https://")):
+            return None
         node_bin = shutil.which("node")
         if not node_bin or not BROWSER_FETCH_SCRIPT.exists():
             return None

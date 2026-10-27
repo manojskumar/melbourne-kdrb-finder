@@ -20,15 +20,52 @@ logger = logging.getLogger("kdrb_portal_server")
 
 MAX_BODY_BYTES = 65536  # 64 KB limit to prevent memory exhaustion
 
+# Allowed public static assets - strictly protects .env, .git, and source code from disclosure
+ALLOWED_STATIC_FILES = {
+    "",
+    "index.html",
+    "last_email_preview.html",
+    "config.json",
+    "favicon.ico",
+}
+
 
 class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
     """Serves static UI files, feedback action hooks, and provides secure local API endpoints."""
+    request_version = "HTTP/1.1"
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("directory", str(REPO_ROOT))
         super().__init__(*args, **kwargs)
 
+    def end_headers(self):
+        """Applies comprehensive security headers to all responses."""
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Cache-Control", "no-store, max-age=0")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' https: data:;",
+        )
+        try:
+            super().end_headers()
+        except AttributeError:
+            pass
+
+    def _validate_host_header(self) -> bool:
+        """Protects against DNS Rebinding attacks by verifying the Host header."""
+        host = (self.headers.get("Host") or "").strip()
+        if not host:
+            return True  # Internal handler invocations
+        host_name = host.split(":")[0].strip().lower()
+        return host_name in ("127.0.0.1", "localhost", "0.0.0.0", "testserver")
+
     def do_GET(self):
+        if not self._validate_host_header():
+            self._send_json(400, {"status": "error", "message": "Invalid Host header (DNS rebinding protection)"})
+            return
+
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/feedback":
             self._handle_feedback_get(parsed)
@@ -38,9 +75,19 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(200, {"status": "success", "data": feedback_data})
             return
 
+        # Restrict static file serving to allowed public UI assets only (prevents .env / .git / source exposure)
+        clean_path = parsed.path.lstrip("/")
+        if clean_path not in ALLOWED_STATIC_FILES:
+            self._send_html(403, self._render_forbidden_html("Access to this resource is forbidden."))
+            return
+
         super().do_GET()
 
     def do_POST(self):
+        if not self._validate_host_header():
+            self._send_json(400, {"status": "error", "message": "Invalid Host header (DNS rebinding protection)"})
+            return
+
         if self.path == "/api/feedback":
             self._handle_feedback_post()
             return
@@ -125,6 +172,12 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
 
     def _handle_feedback_get(self, parsed):
         """Processes 1-click feedback links from email digests and serves a confirmation page."""
+        # Block cross-site embedding CSRF (e.g. malicious <img src="http://127.0.0.1:8080/feedback?action=dislike...">)
+        sec_dest = (self.headers.get("Sec-Fetch-Dest") or "").strip().lower()
+        if sec_dest in ("image", "script", "style", "iframe", "video", "audio", "track"):
+            self._send_html(403, self._render_feedback_error_html("Cross-site embedded feedback actions are forbidden."))
+            return
+
         query_params = urllib.parse.parse_qs(parsed.query)
         action = (query_params.get("action", [""])[0]).lower().strip()
         address = query_params.get("address", [""])[0].strip()
@@ -329,12 +382,26 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
 </body>
 </html>"""
 
+    def _render_forbidden_html(self, reason: str = "Access Forbidden") -> str:
+        return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>403 Forbidden</title>
+  <style>body {{ font-family: system-ui, sans-serif; background: #020617; color: #f8fafc; padding: 40px; text-align: center; }}</style>
+</head>
+<body>
+  <h1>403 Forbidden</h1>
+  <p>{html.escape(reason)}</p>
+  <p><a href="/" style="color: #38bdf8;">Return to Control Panel</a></p>
+</body>
+</html>"""
+
     def _send_html(self, status_code: int, html_content: str):
         body = html_content.encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
@@ -343,7 +410,6 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
