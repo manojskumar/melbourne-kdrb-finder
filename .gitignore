@@ -46,6 +46,12 @@ htmlcov/
 last_email_preview.html
 *.tmp
 
+# Node / Playwright
+node_modules/
+package-lock.json
+playwright-report/
+test-results/
+
 # IDE & OS files
 .DS_Store
 .idea/

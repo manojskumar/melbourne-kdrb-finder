@@ -168,7 +168,7 @@ class EmailNotifier:
         else:
             feed_banner = """
             <div style="background-color: #064e3b; border: 1px solid #047857; color: #a7f3d0; border-radius: 12px; padding: 10px 16px; margin-bottom: 20px; font-size: 12px; text-align: center;">
-              <strong>🟢 Live Market Feed Active:</strong> Displaying active on-market listings from Domain.com.au
+              <strong>🟢 Live Market Feed Active:</strong> Displaying active on-market listings across Domain.com.au, View.com.au &amp; Homely.com.au agency feeds
             </div>
             """
 

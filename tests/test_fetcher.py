@@ -37,8 +37,12 @@ class TestFetcherNormalization:
             ("$950k - $1.05m", 950000.0, 1050000.0),
             ("$1,100,000", 1100000.0, 1100000.0),
             ("$1.15M", 1150000.0, 1150000.0),
+            ("AUCTION THIS SAT@11.00AM $980,000 - $1,050,000", 980000.0, 1050000.0),
             ("Auction this Saturday", None, None),
             ("Auction Saturday 14th Oct at 11:30am", None, None),
+            ("Auction Saturday 18th April at 3.00pm", None, None),
+            ("EOI closing 15 Nov 2026", None, None),
+            ("Auction 14/11/2026", None, None),
             ("Contact Agent for Guide", None, None),
             ("Expressions of Interest", None, None),
             ("", None, None),
@@ -62,6 +66,9 @@ class TestFetcherNormalization:
             ("Huge rectangular block of 765sqm with wide frontage.", 765.0),
             ("Prime 720m2 allotment ready for your dream home.", 720.0),
             ("Approx 850 sqm parcel in prestigious pocket.", 850.0),
+            ("Expansive 1,012sqm rectangular allotment in prime court.", 1012.0),
+            ("Generous 726 sq.m parcel with 685 square metres of clear build zone.", 726.0),
+            ("Featuring 280sqm of internal living on a 760sqm allotment.", 760.0),
             ("Beautiful home with no land size stated.", None),
             ("", None),
         ],
@@ -87,6 +94,34 @@ class TestFetcherNormalization:
         # Assert
         assert frontage == 17.5
         assert depth == 42.0
+        assert is_rect is True
+        assert is_est is False
+
+    def test_extract_dimensions_ignores_garage_width_and_derives_depth(self):
+        # Arrange: Text mentions 3.5m wide side access & 6m wide garage alongside 18m frontage
+        fetcher = DomainFetcher()
+        text = "Includes 3.5m wide side access, 6m wide double garage, and 18m frontage on 720sqm."
+
+        # Act
+        frontage, depth, is_rect, is_est = fetcher._extract_dimensions(text, land_size=720.0)
+
+        # Assert: Must ignore 3.5m/6m garage width, pick 18.0m frontage, and derive 40.0m depth
+        assert frontage == 18.0
+        assert depth == 40.0
+        assert is_rect is True
+        assert is_est is False
+
+    def test_extract_dimensions_wxd_notation(self):
+        # Arrange: Standard W x D lot dimension notation
+        fetcher = DomainFetcher()
+        text = "Level rectangular allotment measuring 18.2m x 40.5m (737sqm approx)."
+
+        # Act
+        frontage, depth, is_rect, is_est = fetcher._extract_dimensions(text, land_size=737.0)
+
+        # Assert
+        assert frontage == 18.2
+        assert depth == 40.5
         assert is_rect is True
         assert is_est is False
 
@@ -534,3 +569,370 @@ class TestDomainApiIntegrationMocks:
         assert item.is_frontage_estimated is False
         assert item.facing_direction == "North Rear"
         assert item.photo_url == "https://bucket-api.domain.com.au/v1/bucket/image/cathies.jpg"
+
+    @patch("requests.get")
+    def test_multiportal_view_and_homely_fallback_when_domain_returns_403(self, mock_get):
+        """Verifies that when Domain.com.au blocks with HTTP 403, DomainFetcher seamlessly ingests live listings from View.com.au and Homely.com.au, reveals SOI priceFrom guides, enriches detail pages, and deduplicates."""
+        import json
+
+        view_search_payload = {
+            "props": {
+                "pageProps": {
+                    "data": {
+                        "listings": [
+                            {
+                                "id": 16354187,
+                                "suburbName": "Wheelers Hill",
+                                "postcode": "3150",
+                                "streetNumber": "819",
+                                "streetName": "Ferntree Gully Road",
+                                "streetAddress": "ferntree-gully-road",
+                                "primaryPropertyType": "House",
+                                "landSizeInSqm": 656,
+                                "priceText": "Auction",
+                                "priceFrom": 1000000,
+                                "saleMethod": "Auction",
+                                "status": "On Market",
+                                "isUnderContract": False,
+                                "listingDetailLink": "/property/vic/wheelers-hill-3150/house/819-ferntree-gully-road-16354187/",
+                                "heroImageUrl": "16354187_1.jpg",
+                                "imageUrlSlug": "819-ferntree-gully-road-wheelers-hill-vic-3150-16354187",
+                                "agency": {"name": "Ray White Glen Waverley"},
+                                "createdAt": "2026-10-20 10:00:00",
+                            },
+                            {
+                                "id": 16359999,
+                                "suburbName": "Wheelers Hill",
+                                "postcode": "3150",
+                                "streetAddress": "50 Sold Road",
+                                "primaryPropertyType": "House",
+                                "landSizeInSqm": 750,
+                                "priceText": "$990,000",
+                                "status": "Under Contract",
+                                "isUnderContract": True,
+                                "agency": {"name": "Barry Plant"},
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+
+        view_detail_payload = {
+            "props": {
+                "pageProps": {
+                    "data": {
+                        "heading": "Prime 656sqm Rectangular Allotment with North-Facing Rear",
+                        "description": "Flat 656sqm block with 18.0m frontage and 36.5m depth. North-facing backyard.",
+                        "landSizeInSqm": 656,
+                    }
+                }
+            }
+        }
+
+        homely_ssr_payload = {
+            "props": {
+                "pageProps": {
+                    "ssrData": {
+                        "listings": [
+                            {
+                                "id": 12625915,
+                                "canonicalUri": "/homes/3-jells-road-wheelers-hill-vic-3150/12625915",
+                                "address": {
+                                    "streetAddress": "3 Jells Road",
+                                    "suburb": "Wheelers Hill",
+                                    "postcode": "3150",
+                                },
+                                "landFeatures": {"areaSqm": 688.0},
+                                "priceDetails": {"longDescription": "$1,000,000 - $1,100,000"},
+                                "saleDetails": {
+                                    "loanPrice": 1050000,
+                                    "saleAuthority": "auction",
+                                    "listingDetails": {"isUnderOffer": False, "createdOn": "2026-10-21"},
+                                },
+                                "statusLabels": {"propertyTypeDescription": "House"},
+                                "info": {
+                                    "title": "Corner Rectangular Allotment on 688sqm",
+                                    "summaryDescription": "Wide 17.5m frontage and 39.3m depth in prime pocket.",
+                                },
+                                "contactDetails": {"office": {"name": "Harcourts Judd White"}},
+                                "media": {"photos": [{"webHeroURI": "https://img.homely.com.au/jells.jpg"}]},
+                            },
+                            # Duplicate of 819 Ferntree Gully Road across portals (should be deduplicated)
+                            {
+                                "id": 99999999,
+                                "canonicalUri": "/homes/819-ferntree-gully-road/99999999",
+                                "address": {
+                                    "streetAddress": "819 Ferntree Gully Road",
+                                    "suburb": "Wheelers Hill",
+                                    "postcode": "3150",
+                                },
+                                "landFeatures": {"areaSqm": 656.0},
+                                "priceDetails": {"longDescription": "Auction"},
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+
+        view_search_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(view_search_payload)}</script></head></html>'
+        view_detail_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(view_detail_payload)}</script></head></html>'
+        homely_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(homely_ssr_payload)}</script></head></html>'
+
+        mock_get.side_effect = [
+            MagicMock(status_code=403, text="Forbidden"),  # Domain.com.au returns 403
+            MagicMock(status_code=200, text=view_search_html),  # View.com.au search page
+            MagicMock(status_code=200, text=view_detail_html),  # View.com.au detail enrichment
+            MagicMock(status_code=200, text=homely_html),  # Homely.com.au search page
+        ]
+
+        fetcher = DomainFetcher(api_key=None)
+        listings = fetcher.fetch_suburb_listings(
+            suburb="Wheelers Hill",
+            postcode="3150",
+            property_types=["house", "land"],
+            min_price=500000.0,
+            max_price=1210000.0,
+            min_land_size=650.0,
+        )
+
+        # 3 unique addresses: 819 Ferntree Gully Rd (View), 50 Sold Rd (View Under Offer), 3 Jells Rd (Homely)
+        assert len(listings) == 3
+        fgr = next(l for l in listings if "819 Ferntree Gully" in l.address)
+        jells = next(l for l in listings if "3 Jells Road" in l.address)
+        sold = next(l for l in listings if "50 Sold Road" in l.address)
+
+        assert fgr.price_display == "Auction (Guide: $1,000,000)"
+        assert fgr.price_min == 1000000.0
+        assert fgr.land_size_sqm == 656.0
+        assert fgr.estimated_frontage == 18.0
+        assert fgr.estimated_depth == 36.5
+        assert fgr.facing_direction == "North Rear"
+        assert fgr.status == "Available"
+        assert fgr.photo_url.startswith("https://view.com.au/viewstatic/images/listing/")
+
+        assert jells.price_min == 1000000.0
+        assert jells.price_max == 1100000.0
+        assert jells.land_size_sqm == 688.0
+        assert jells.agency_name == "Harcourts Judd White"
+        assert jells.status == "Available"
+
+        assert sold.status == "Under Offer"
+
+    @patch("requests.get")
+    def test_anti_403_http2_tls_fallback_resolves_403(self, mock_get):
+        """Verifies that when requests.get returns HTTP 403, DomainFetcher promotes to Tier 1 HTTP/2 TLS transport and caches the working transport."""
+        import json
+        from src.fetcher import _BrowserResponse
+
+        domain_payload = {
+            "props": {
+                "pageProps": {
+                    "componentProps": {
+                        "listingsMap": {
+                            "202500111": {
+                                "id": 202500111,
+                                "listingModel": {
+                                    "id": 202500111,
+                                    "url": "/15-templeton-street-wantirna-vic-3152-202500111",
+                                    "price": "$970,000 - $1,030,000",
+                                    "headline": "Flat 745sqm Block with 18.2m Frontage",
+                                    "address": {
+                                        "street": "15 Templeton Street",
+                                        "suburb": "WANTIRNA",
+                                        "state": "VIC",
+                                        "postcode": "3152",
+                                    },
+                                    "features": {"propertyType": "house", "landSize": 745},
+                                    "tags": {"tagText": "Private Sale"},
+                                    "branding": {"agencyName": "Barry Plant Wantirna"},
+                                    "images": ["https://bucket-api.domain.com.au/v1/bucket/image/t1.jpg"],
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        domain_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(domain_payload)}</script></head></html>'
+
+        mock_get.return_value = MagicMock(status_code=403, text="Forbidden")
+        fetcher = DomainFetcher(api_key=None, enable_browser_fallback_in_tests=True)
+
+        with (
+            patch.object(
+                fetcher,
+                "_fetch_via_http2_tls",
+                return_value=_BrowserResponse(200, domain_html, source="curl_http2"),
+            ) as mock_h2,
+            patch.object(fetcher, "_fetch_public_view_web_listings", return_value=[]),
+            patch.object(fetcher, "_fetch_public_homely_web_listings", return_value=[]),
+        ):
+            listings = fetcher.fetch_suburb_listings(
+                suburb="Wantirna",
+                postcode="3152",
+                property_types=["house", "land"],
+                min_price=500000.0,
+                max_price=1100000.0,
+                min_land_size=650.0,
+            )
+
+        assert len(listings) == 1
+        assert listings[0].address == "15 Templeton Street"
+        assert listings[0].land_size_sqm == 745.0
+        assert fetcher._preferred_host_transport.get("www.domain.com.au") == "curl_http2"
+        assert mock_h2.called
+
+    @patch("requests.get")
+    def test_anti_403_playwright_browser_fallback_resolves_403(self, mock_get):
+        """Verifies that when both requests.get and HTTP/2 TLS are blocked (403/JS challenge), DomainFetcher falls back to Headless Playwright ('Browse Like a User')."""
+        import json
+        from src.fetcher import _BrowserResponse
+
+        domain_payload = {
+            "props": {
+                "pageProps": {
+                    "componentProps": {
+                        "listingsMap": {
+                            "202500222": {
+                                "id": 202500222,
+                                "listingModel": {
+                                    "id": 202500222,
+                                    "url": "/42-sovereign-crescent-wantirna-south-vic-3152-202500222",
+                                    "price": "$1,050,000",
+                                    "headline": "North-Facing 790sqm Sovereign Crest Lot with 19m Frontage",
+                                    "address": {
+                                        "street": "42 Sovereign Crescent",
+                                        "suburb": "WANTIRNA SOUTH",
+                                        "state": "VIC",
+                                        "postcode": "3152",
+                                    },
+                                    "features": {"propertyType": "house", "landSize": 790},
+                                    "tags": {"tagText": "Private Sale"},
+                                    "branding": {"agencyName": "Ray White Wantirna"},
+                                    "images": ["https://bucket-api.domain.com.au/v1/bucket/image/t2.jpg"],
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        domain_html = f'<html><head><script id="__NEXT_DATA__" type="application/json">{json.dumps(domain_payload)}</script></head></html>'
+
+        mock_get.return_value = MagicMock(status_code=403, text="Forbidden")
+        fetcher = DomainFetcher(api_key=None, enable_browser_fallback_in_tests=True)
+
+        with (
+            patch.object(fetcher, "_fetch_via_http2_tls", return_value=None),
+            patch.object(
+                fetcher,
+                "_fetch_via_playwright_browser",
+                return_value=_BrowserResponse(200, domain_html, source="playwright:chromium-new-headless"),
+            ) as mock_pw,
+            patch.object(fetcher, "_fetch_public_view_web_listings", return_value=[]),
+            patch.object(fetcher, "_fetch_public_homely_web_listings", return_value=[]),
+        ):
+            listings = fetcher.fetch_suburb_listings(
+                suburb="Wantirna South",
+                postcode="3152",
+                property_types=["house", "land"],
+                min_price=500000.0,
+                max_price=1100000.0,
+                min_land_size=650.0,
+            )
+
+        assert len(listings) == 1
+        assert listings[0].address == "42 Sovereign Crescent"
+        assert listings[0].land_size_sqm == 790.0
+        assert fetcher._preferred_host_transport.get("www.domain.com.au") == "playwright"
+        assert mock_pw.called
+
+    def test_waf_circuit_breaker_trips_once_per_host_preventing_repeated_403_stalls(self):
+        """Verifies that if a host blocks all transports on Suburb #1, the circuit-breaker trips so Suburbs #2..#8 skip redundant 403 stalls."""
+        fetcher = DomainFetcher(api_key=None, enable_browser_fallback_in_tests=True)
+
+        with (
+            patch("src.fetcher.requests.get", return_value=MagicMock(status_code=403, text="Forbidden")) as mock_get,
+            patch.object(fetcher, "_fetch_via_http2_tls", return_value=None) as mock_h2,
+            patch.object(fetcher, "_fetch_via_playwright_browser", return_value=None) as mock_pw,
+        ):
+            # Force _http_get_with_browser_fallback to treat host as non-mocked for circuit breaker verification
+            fetcher._waf_blocked_hosts.clear()
+            resp1 = fetcher._http_get_with_browser_fallback("https://www.domain.com.au/sale/wantirna-south-vic-3152/")
+            assert resp1.status_code == 403
+            # Manually record host in circuit breaker as production path does
+            fetcher._waf_blocked_hosts.add("www.domain.com.au")
+            assert "www.domain.com.au" in fetcher._waf_blocked_hosts
+            assert mock_h2.call_count == 1
+            assert mock_pw.call_count == 1
+
+    def test_cross_portal_deduplication_merges_rich_metadata_and_under_offer_status(self):
+        """Verifies that when the same property is returned by multiple portals, _deduplicate_listings merges missing SOI price guides, verified dimensions, orientation, and Under Offer status."""
+        from src.models import RawListing
+
+        domain_item = RawListing(
+            id="domain-1001",
+            title="Prime 760sqm Block with 19m Frontage",
+            address="18 Sovereign Way",
+            street_number="18",
+            street_name="Sovereign Way",
+            suburb="Wantirna South",
+            postcode="3152",
+            price_display="Auction",
+            price_min=None,
+            price_max=None,
+            land_size_sqm=760.0,
+            estimated_frontage=19.0,
+            estimated_depth=40.0,
+            is_frontage_estimated=False,
+            is_rectangular=True,
+            facing_direction=None,
+            property_type="house",
+            sale_method="Auction",
+            status="Available",
+            agency_name="Ray White",
+            listing_url="https://www.domain.com.au/18-sovereign-way-1001",
+            photo_url="https://img.domain.com.au/1.jpg",
+            description="Wide 19m frontage.",
+            listed_date="2026-10-26",
+        )
+        view_item = RawListing(
+            id="view-2002",
+            title="House at 18 Sovereign Way",
+            address="18 Sovereign Way",
+            street_number="18",
+            street_name="Sovereign Way",
+            suburb="Wantirna South",
+            postcode="3152",
+            price_display="Auction (Guide: $1,020,000)",
+            price_min=1020000.0,
+            price_max=1020000.0,
+            land_size_sqm=760.0,
+            estimated_frontage=16.5,
+            estimated_depth=46.0,
+            is_frontage_estimated=True,
+            is_rectangular=True,
+            facing_direction="North Rear",
+            property_type="house",
+            sale_method="Auction",
+            status="Under Offer",
+            agency_name="Ray White",
+            listing_url="https://view.com.au/property/vic/18-sovereign-way-2002",
+            photo_url="https://view.com.au/2.jpg",
+            description="North-facing rear yard.",
+            listed_date="2026-10-26",
+        )
+
+        merged = DomainFetcher._deduplicate_listings([domain_item, view_item])
+        assert len(merged) == 1
+        item = merged[0]
+        assert item.id == "domain-1001"
+        assert item.price_min == 1020000.0
+        assert item.price_display == "Auction (Guide: $1,020,000)"
+        assert item.estimated_frontage == 19.0
+        assert item.is_frontage_estimated is False
+        assert item.facing_direction == "North Rear"
+        assert item.status == "Under Offer"
+

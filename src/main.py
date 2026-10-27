@@ -144,12 +144,8 @@ def run_pipeline(
         logger.info(f"Retrieved {len(listings)} raw candidates from {name} ({postcode}).")
         all_raw_listings.extend(listings)
 
-    # In-run deduplication by listing ID across overlapping suburb queries
-    unique_raw_map = {}
-    for r in all_raw_listings:
-        if r.id not in unique_raw_map:
-            unique_raw_map[r.id] = r
-    all_raw_listings = list(unique_raw_map.values())
+    # In-run deduplication by listing ID and normalized street address across feeds/suburbs
+    all_raw_listings = DomainFetcher._deduplicate_listings(all_raw_listings)
 
     # 2. Evaluation & 100% Precision Gatekeeper Phase
     logger.info(f"Evaluating {len(all_raw_listings)} unique raw listings against strict criteria...")
