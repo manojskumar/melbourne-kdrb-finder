@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "updated_at": "2026-10-27T09:29:50.720970+00:00",
+  "updated_at": "2026-10-27T09:29:59.492245+00:00",
   "shortlisted": {},
   "disliked": {
     "21moonahrd_wantirnasouth": {
@@ -41,6 +41,16 @@
       "normalized_key": "58clarencerd_wantirna",
       "action": "dislike",
       "timestamp": "2026-10-27T09:29:50.720949+00:00",
+      "notes": ""
+    },
+    "107seebeckrd_rowville": {
+      "id": "view-18206624",
+      "address": "107 Seebeck Road",
+      "suburb": "Rowville",
+      "postcode": "3178",
+      "normalized_key": "107seebeckrd_rowville",
+      "action": "dislike",
+      "timestamp": "2026-10-27T09:29:59.492224+00:00",
       "notes": ""
     }
   }
