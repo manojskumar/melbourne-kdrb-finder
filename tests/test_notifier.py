@@ -197,8 +197,8 @@ class TestEmailNotifier:
         assert "Offline Demo Sample Feed Active" in sample_html
 
     def test_email_card_main_heading_and_hero_link_to_realestate_com_au(self, base_config, sample_raw_house):
-        """Verifies that the main property title heading and hero image link directly to realestate.com.au,
-        and that 'View on Realestate.com.au' action button is present.
+        """Verifies that the main property title heading, hero image, and REA button use a targeted lookup
+        query rather than the broken ?keywords= REA endpoint that renders 'We couldn't find anything that quite matches your search'.
         """
         notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
         evaluator = PropertyEvaluator(base_config)
@@ -206,12 +206,24 @@ class TestEmailNotifier:
 
         card_html = notifier._render_property_card(prop)
 
-        # 1. Main address heading right below image is a hyperlink to realestate.com.au
-        assert 'href="https://www.realestate.com.au/buy/in-wantirna-south,+vic+3152/list-1?keywords=18+Sovereign+Way+Wantirna+South"' in card_html
+        # 1. Main address heading right below image is a hyperlink with targeted query avoiding REA 0-result empty search
+        assert "18+Sovereign+Way+Wantirna+South+VIC+realestate.com.au" in card_html
         assert "18 Sovereign Way, Wantirna South ↗" in card_html
 
         # 2. Prominent REA action button is present
         assert "View on Realestate.com.au ↗" in card_html
 
-        # 3. Native listing URL is still preserved in secondary button
-        assert "View Portal Listing ↗" in card_html
+        # 3. Verified Portal listing URL is preserved in dedicated button
+        assert "View Verified Domain Listing ↗" in card_html
+
+    def test_email_card_native_realestate_listing_uses_direct_url(self, base_config, sample_raw_house):
+        """When a listing originates directly from realestate.com.au, rea_url uses the direct listing link."""
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+        sample_raw_house.listing_url = "https://www.realestate.com.au/property-house-vic-wantirna-south-143500123"
+        prop = evaluator.evaluate(sample_raw_house)
+
+        card_html = notifier._render_property_card(prop)
+
+        assert 'href="https://www.realestate.com.au/property-house-vic-wantirna-south-143500123"' in card_html
+        assert "View Verified Realestate.com.au Listing ↗" in card_html

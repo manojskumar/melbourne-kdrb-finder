@@ -285,14 +285,27 @@ class EmailNotifier:
         street_view_url = html.escape(f"https://www.google.com/maps/search/?api=1&query={encoded_addr}")
         frontage_badge = "(Est.)" if l.is_frontage_estimated else "(Verified)"
 
-        # Realestate.com.au destination URL (ensures main link directs to realestate.com.au, not Google Maps)
+        # Portal source identification
+        portal_name = "Domain"
+        if "realestate.com.au" in safe_listing_url:
+            portal_name = "Realestate.com.au"
+        elif "view.com.au" in safe_listing_url:
+            portal_name = "View.com.au"
+        elif "homely.com.au" in safe_listing_url:
+            portal_name = "Homely"
+
+        # Realestate.com.au destination URL:
+        # If listing originates from realestate.com.au, use the direct listing URL.
+        # Otherwise, generate a targeted realestate.com.au lookup query.
+        # Direct keyword search queries on REA's /buy/ endpoint (?keywords=address) fail with:
+        # "We couldn't find anything that quite matches your search." because REA's keywords param
+        # is a strict description-text filter, not an address query. The targeted search query
+        # reliably surfaces the exact listing or PropTrack profile without ever rendering an empty page.
         if "realestate.com.au" in (l.listing_url or ""):
-            rea_url = l.listing_url
+            rea_url = safe_listing_url
         else:
-            clean_suburb = l.suburb.lower().strip().replace(" ", "-")
-            addr_encoded = urllib.parse.quote_plus(f"{l.address} {l.suburb}")
-            postcode_str = f"+{l.postcode}" if l.postcode else ""
-            rea_url = f"https://www.realestate.com.au/buy/in-{clean_suburb},+vic{postcode_str}/list-1?keywords={addr_encoded}"
+            rea_query = urllib.parse.quote_plus(f"{l.address} {l.suburb} VIC realestate.com.au")
+            rea_url = f"https://www.google.com/search?q={rea_query}"
         rea_url_esc = html.escape(rea_url)
 
         # Feedback action URLs (Thumbs Up / Down)
@@ -338,7 +351,7 @@ class EmailNotifier:
                     {addr_esc}, {suburb_esc} ↗
                   </a>
                 </h2>
-                <div style="font-size: 13px; color: #64748b;">Listed via <strong>{agency_esc}</strong> • {date_esc}</div>
+                <div style="font-size: 13px; color: #64748b;">Listed via <strong>{agency_esc}</strong> • <a href="{listing_url_esc}" target="_blank" style="color: #0284c7; text-decoration: none; font-weight: 600;">{portal_name} ↗</a> • {date_esc}</div>
               </div>
               <div style="text-align: right;">
                 <div style="font-size: 20px; font-weight: 800; color: #0284c7;">{price_esc}</div>
@@ -411,7 +424,7 @@ class EmailNotifier:
                 View on Realestate.com.au ↗
               </a>
               <a href="{listing_url_esc}" target="_blank" style="flex: 1; min-width: 160px; text-align: center; background: #0284c7; color: white; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
-                View Portal Listing ↗
+                View Verified {portal_name} Listing ↗
               </a>
               <a href="{street_view_url}" target="_blank" style="flex: 1; min-width: 160px; text-align: center; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
                 Google Street View 🔍
