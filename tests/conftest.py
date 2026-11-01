@@ -1,7 +1,17 @@
 """Pytest fixtures and configuration for KDRB Property Finder test suite."""
 
+import os
 import pytest
 from src.models import RawListing
+
+
+@pytest.fixture(autouse=True)
+def isolate_ci_environment(monkeypatch):
+    """Isolates the test suite from CI runner environment variables.
+    Prevents ambient GITHUB_ACTIONS=true from leaking into tests that expect local behavior,
+    while allowing tests specifically targeting CI to explicitly patch it.
+    """
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
 
 @pytest.fixture
