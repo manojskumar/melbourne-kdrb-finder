@@ -1,1 +1,163 @@
-{}
+{
+  "view-18252194": {
+    "first_seen": "2026-11-01T01:33:36.342487+00:00",
+    "address": "73 Fonteyn Drive",
+    "suburb": "Wantirna South",
+    "price": "Auction $1,080,000-$1,188,000",
+    "land_size": 766.0
+  },
+  "view-18011703": {
+    "first_seen": "2026-11-01T01:33:36.344205+00:00",
+    "address": "13 Roycroft Avenue",
+    "suburb": "Wantirna South",
+    "price": "$1,000,000 to $1,100,000",
+    "land_size": 688.0
+  },
+  "view-18255304": {
+    "first_seen": "2026-11-01T01:33:36.346172+00:00",
+    "address": "1 Yardley Drive",
+    "suburb": "Wheelers Hill",
+    "price": "$1,000,000 - $1,100,000",
+    "land_size": 822.0
+  },
+  "view-18255045": {
+    "first_seen": "2026-11-01T01:33:36.346238+00:00",
+    "address": "139 Lum Road",
+    "suburb": "Wheelers Hill",
+    "price": "CONTACT AGENT (Guide: $1,000,000)",
+    "land_size": 664.0
+  },
+  "view-18240004": {
+    "first_seen": "2026-11-01T01:33:36.346309+00:00",
+    "address": "29 Sara Drive",
+    "suburb": "Wheelers Hill",
+    "price": "Sale by Set Date | $1,100,000 - $1,200,000",
+    "land_size": 833.0
+  },
+  "view-18239728": {
+    "first_seen": "2026-11-01T01:33:36.346382+00:00",
+    "address": "819 Ferntree Gully Road",
+    "suburb": "Wheelers Hill",
+    "price": "Auction (Guide: $1,000,000)",
+    "land_size": 869.0
+  },
+  "view-18231850": {
+    "first_seen": "2026-11-01T01:33:36.346519+00:00",
+    "address": "6 Fuchsia Court",
+    "suburb": "Wheelers Hill",
+    "price": "$1,100,000 to $1,200,000",
+    "land_size": 755.0
+  },
+  "view-18226809": {
+    "first_seen": "2026-11-01T01:33:36.346582+00:00",
+    "address": "4 Dovette Court",
+    "suburb": "Wheelers Hill",
+    "price": "$1,050,000 to $1,150,000",
+    "land_size": 767.0
+  },
+  "view-18225857": {
+    "first_seen": "2026-11-01T01:33:36.346681+00:00",
+    "address": "6 Elmstead Drive",
+    "suburb": "Wheelers Hill",
+    "price": "$1,100,000 - $1,200,000",
+    "land_size": 662.0
+  },
+  "view-18254777": {
+    "first_seen": "2026-11-01T01:33:36.349506+00:00",
+    "address": "1 Angus Close",
+    "suburb": "Wantirna",
+    "price": "$940,000 - $1,034,000",
+    "land_size": 721.0
+  },
+  "view-18129710": {
+    "first_seen": "2026-11-01T01:33:36.350224+00:00",
+    "address": "12 Jenkins Court",
+    "suburb": "Wantirna",
+    "price": "Inspection By Appointment Only",
+    "land_size": 900.0
+  },
+  "view-18121057": {
+    "first_seen": "2026-11-01T01:33:36.350286+00:00",
+    "address": "4 Robin Court",
+    "suburb": "Wantirna",
+    "price": "$1,050,000 - $1,100,000",
+    "land_size": 726.0
+  },
+  "view-18015105": {
+    "first_seen": "2026-11-01T01:33:36.350607+00:00",
+    "address": "2 Rylands Place",
+    "suburb": "Wantirna",
+    "price": "AUCTION (Guide: $990,000)",
+    "land_size": 818.0
+  },
+  "view-18251773": {
+    "first_seen": "2026-11-01T01:33:36.351072+00:00",
+    "address": "10 Illawarra Avenue",
+    "suburb": "Rowville",
+    "price": "$800,000 - $880,000",
+    "land_size": 802.0
+  },
+  "view-18230161": {
+    "first_seen": "2026-11-01T01:33:36.351521+00:00",
+    "address": "5 Von Nida Court",
+    "suburb": "Rowville",
+    "price": "AUCTION | $1,050,000 - $1,100,000",
+    "land_size": 777.0
+  },
+  "view-18223792": {
+    "first_seen": "2026-11-01T01:33:36.351668+00:00",
+    "address": "25 Carrara Road",
+    "suburb": "Rowville",
+    "price": "$770,000 - $840,000",
+    "land_size": 726.0
+  },
+  "view-18221728": {
+    "first_seen": "2026-11-01T01:33:36.351867+00:00",
+    "address": "58 Willow Avenue",
+    "suburb": "Rowville",
+    "price": "$900,000 - $990,000",
+    "land_size": 665.0
+  },
+  "view-18220570": {
+    "first_seen": "2026-11-01T01:33:36.351931+00:00",
+    "address": "27 Corhanwarrabul Close",
+    "suburb": "Rowville",
+    "price": "$870,000 - $895,000",
+    "land_size": 694.0
+  },
+  "view-18208650": {
+    "first_seen": "2026-11-01T01:33:36.352190+00:00",
+    "address": "8 Linnel Court",
+    "suburb": "Rowville",
+    "price": "$1,100,000 - $1,200,000",
+    "land_size": 805.0
+  },
+  "view-18199836": {
+    "first_seen": "2026-11-01T01:33:36.352430+00:00",
+    "address": "287 Karoo Road",
+    "suburb": "Rowville",
+    "price": "$790,000 - $869,000",
+    "land_size": 659.0
+  },
+  "view-18025537": {
+    "first_seen": "2026-11-01T01:33:36.353076+00:00",
+    "address": "77 Lakesfield Drive",
+    "suburb": "Lysterfield",
+    "price": "Auction ($960,000 - $1,056,000)",
+    "land_size": 863.0
+  },
+  "view-17053223": {
+    "first_seen": "2026-11-01T01:33:36.353615+00:00",
+    "address": "10 Provence Rise",
+    "suburb": "Lysterfield",
+    "price": "Private Sale | $850,000 - $935,000",
+    "land_size": 851.0
+  },
+  "view-14609144": {
+    "first_seen": "2026-11-01T01:33:36.353763+00:00",
+    "address": "1388 Wellington Road",
+    "suburb": "Lysterfield",
+    "price": "$650,000-$715,000",
+    "land_size": 1136.0
+  }
+}
