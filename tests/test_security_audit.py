@@ -128,6 +128,7 @@ class TestServerSecurityAudit:
         assert headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
         assert headers.get("Cache-Control") == "no-store, max-age=0"
         assert "default-src" in headers.get("Content-Security-Policy", "")
+        assert "connect-src 'self' https://api.github.com" in headers.get("Content-Security-Policy", "")
 
 
 class TestFetcherSecurityAudit:

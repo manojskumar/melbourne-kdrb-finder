@@ -46,7 +46,9 @@ class KDRBPortalRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, max-age=0")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' https: data:;",
+            "default-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com; "
+            "connect-src 'self' https://api.github.com; "
+            "img-src 'self' https: data:;",
         )
         try:
             super().end_headers()
