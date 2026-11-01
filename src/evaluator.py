@@ -63,6 +63,7 @@ class Gatekeeper:
         min_frontage: float = 16.0,
         min_depth: float = 36.0,
         suburbs_map: Optional[Dict[str, SuburbConfig]] = None,
+        preferred_facing_direction: str = "Any",
     ):
         self.min_land_size = min_land_size
         self.min_price = min_price
@@ -71,6 +72,7 @@ class Gatekeeper:
         self.min_frontage = min_frontage
         self.min_depth = min_depth
         self.suburbs_map = suburbs_map or {}
+        self.preferred_facing_direction = preferred_facing_direction or "Any"
 
     def validate(self, listing: RawListing) -> Tuple[bool, List[str]]:
         """Validates all strict criteria gates, returning (passes_gate, reasons)."""
@@ -86,37 +88,42 @@ class Gatekeeper:
         if listing.status.lower() != "available":
             reasons.append(f"Listing status '{listing.status}' is not available for purchase")
 
-        # Gate 3: Budget Range (including Benchmark Land Value guard for unpriced Auction / Contact Agent listings)
+        # Gate 3: Budget Range (Strict Budget Gate)
         price_eval = listing.price_min or listing.price_max or 0.0
         if price_eval != 0.0 and price_eval < self.min_price:
             reasons.append(
                 f"Price {listing.price_display} is below minimum budget threshold ${self.min_price:,.0f}"
             )
-        elif price_eval > self.max_price or (listing.price_max and listing.price_max > self.max_price * 1.1):
+        elif (
+            (listing.price_min and listing.price_min > self.max_price)
+            or (listing.price_max and listing.price_max > self.max_price)
+            or (price_eval > self.max_price)
+        ):
             reasons.append(f"Price {listing.price_display} exceeds budget cap of ${self.max_price:,.0f}")
         elif listing.price_min is None and listing.price_max is None and listing.land_size_sqm:
             suburb_conf = self.suburbs_map.get(listing.suburb.strip().lower())
-            if suburb_conf:
-                benchmark_land_val = listing.land_size_sqm * suburb_conf.benchmark_land_sqm
-                if benchmark_land_val > self.max_price * 1.1:
+            benchmark_land_val = (
+                listing.land_size_sqm * suburb_conf.benchmark_land_sqm if suburb_conf else 0.0
+            )
+            if benchmark_land_val > self.max_price:
+                reasons.append(
+                    f"Unpriced listing ({listing.price_display}) benchmark land value ${benchmark_land_val:,.0f} exceeds budget cap of ${self.max_price:,.0f}"
+                )
+            else:
+                text_corpus = f"{listing.title} {listing.description} {listing.price_display}".lower()
+                is_kdrb = bool(self.KDRB_KEYWORDS.search(text_corpus))
+                if self.HARD_LUXURY_ASSETS.search(text_corpus):
                     reasons.append(
-                        f"Unpriced listing ({listing.price_display}) benchmark land value ${benchmark_land_val:,.0f} exceeds budget cap of ${self.max_price:,.0f}"
+                        f"Unpriced listing ({listing.price_display}) exhibits luxury dwelling markers (likely >${self.max_price:,.0f}, failing KDRB feasibility)"
                     )
-                else:
-                    text_corpus = f"{listing.title} {listing.description} {listing.price_display}".lower()
-                    is_kdrb = bool(self.KDRB_KEYWORDS.search(text_corpus))
-                    if self.HARD_LUXURY_ASSETS.search(text_corpus):
-                        reasons.append(
-                            f"Unpriced listing ({listing.price_display}) exhibits luxury dwelling markers (likely >${self.max_price:,.0f}, failing KDRB feasibility)"
-                        )
-                    elif self.LUXURY_DWELLING.search(text_corpus) and not is_kdrb:
-                        reasons.append(
-                            f"Unpriced listing ({listing.price_display}) exhibits luxury dwelling markers (likely >${self.max_price:,.0f}, failing KDRB feasibility)"
-                        )
-                    elif self.UNPRICED_TERMS.search(text_corpus) and not is_kdrb:
-                        reasons.append(
-                            f"Unpriced listing ({listing.price_display}) lacks a verified price guide within ${self.max_price:,.0f} and does not specify knockdown/land value"
-                        )
+                elif self.LUXURY_DWELLING.search(text_corpus) and not is_kdrb:
+                    reasons.append(
+                        f"Unpriced listing ({listing.price_display}) exhibits luxury dwelling markers (likely >${self.max_price:,.0f}, failing KDRB feasibility)"
+                    )
+                elif self.UNPRICED_TERMS.search(text_corpus) and not is_kdrb:
+                    reasons.append(
+                        f"Unpriced listing ({listing.price_display}) lacks a verified price guide within ${self.max_price:,.0f} and does not specify knockdown/land value"
+                    )
 
         # Gate 4: Property Type
         if listing.property_type not in ["house", "land"]:
@@ -134,6 +141,24 @@ class Gatekeeper:
             if self.min_depth > 36.0 and listing.estimated_depth is not None and listing.estimated_depth < self.min_depth:
                 reasons.append(
                     f"Verified depth {listing.estimated_depth}m is below configured minimum {self.min_depth}m"
+                )
+
+        # Gate 6: Facing Direction Gate (as per user selection)
+        if self.preferred_facing_direction and self.preferred_facing_direction.strip().lower() != "any":
+            target_pref = self.preferred_facing_direction.strip().lower()
+            prop_dir = (listing.facing_direction or "").strip().lower()
+
+            matches = False
+            if target_pref == "north":
+                matches = prop_dir in ["north", "north rear"]
+            elif target_pref == "north rear":
+                matches = prop_dir == "north rear"
+            else:
+                matches = prop_dir == target_pref
+
+            if not matches:
+                reasons.append(
+                    f"Property facing direction '{listing.facing_direction or 'Unspecified'}' does not match required orientation '{self.preferred_facing_direction}'"
                 )
 
         return len(reasons) == 0, reasons
@@ -393,8 +418,8 @@ class ConfidenceScorer:
             if pref:
                 pref_lower = pref.lower()
                 dir_lower = listing.facing_direction.lower()
-                if pref_lower == "any":
-                    matched = True
+                if pref_lower in ["", "any", "none"]:
+                    matched = False
                 elif pref_lower == "north":
                     matched = dir_lower in ["north", "north rear"]
                 elif pref_lower == "north rear":
@@ -443,7 +468,13 @@ class PropertyEvaluator:
             BuilderModel(**m) for m in config.get("builder_models", [])
         ]
 
-        self.preferred_facing_direction = config.get("preferred_facing_direction", "North")
+        raw_pref = config.get("preferred_facing_direction")
+        if raw_pref is not None:
+            self.preferred_facing_direction = str(raw_pref).strip()
+            self.scorer_facing_direction = self.preferred_facing_direction
+        else:
+            self.preferred_facing_direction = "Any"
+            self.scorer_facing_direction = "North"
         self.prefer_private_sale = bool(config.get("prefer_private_sale", True))
 
         # Domain service delegates
@@ -455,6 +486,7 @@ class PropertyEvaluator:
             min_frontage=self.min_frontage,
             min_depth=self.min_depth,
             suburbs_map=self.suburbs_map,
+            preferred_facing_direction=self.preferred_facing_direction,
         )
         self.valuation_service = ValuationService(
             suburbs_map=self.suburbs_map,
@@ -470,7 +502,7 @@ class PropertyEvaluator:
         self.scorer = ConfidenceScorer(
             max_price=self.max_price,
             localities=self.localities,
-            preferred_facing_direction=self.preferred_facing_direction,
+            preferred_facing_direction=self.scorer_facing_direction,
             prefer_private_sale=self.prefer_private_sale,
         )
 
@@ -526,13 +558,13 @@ class PropertyEvaluator:
         if slope_flag:
             flags.append(slope_flag)
         if listing.facing_direction:
-            pref = self.preferred_facing_direction
+            pref = self.scorer_facing_direction
             matched = False
             if pref:
                 pref_lower = pref.lower()
                 dir_lower = listing.facing_direction.lower()
-                if pref_lower == "any":
-                    matched = True
+                if pref_lower in ["", "any", "none"]:
+                    matched = False
                 elif pref_lower == "north":
                     matched = dir_lower in ["north", "north rear"]
                 elif pref_lower == "north rear":

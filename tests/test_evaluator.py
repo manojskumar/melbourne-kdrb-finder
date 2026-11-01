@@ -99,7 +99,7 @@ class TestPropertyEvaluatorGatekeeper:
             (500000.0, 950000.0, True),     # Exactly at min threshold
             (980000.0, 1050000.0, True),    # Within standard budget
             (1100000.0, 1100000.0, True),   # Exactly at max price
-            (1050000.0, 1180000.0, True),   # Within 10% negotiation buffer (p_min <= $1.1M, p_max <= $1.21M)
+            (1050000.0, 1180000.0, False),  # Exceeds max budget cap of $1.1M (strict price filter, no buffer)
             (1150000.0, 1200000.0, False),  # p_min > $1.1M exceeds max budget cap
             (1220000.0, 1250000.0, False),  # Exceeds max budget + buffer
             (-50000.0, -10000.0, False),    # Negative price rejected
@@ -158,6 +158,54 @@ class TestPropertyEvaluatorGatekeeper:
         # Assert
         assert result.passes_gate is False
         assert any("failing rectangular envelope requirement" in r for r in result.gate_failure_reasons)
+
+    def test_gatekeeper_enforces_facing_direction_selection(self, base_config, sample_raw_house):
+        # Arrange: User selected "South" facing direction
+        base_config["preferred_facing_direction"] = "South"
+        evaluator = PropertyEvaluator(base_config)
+
+        # Case 1: South-facing property passes
+        sample_raw_house.facing_direction = "South"
+        res_south = evaluator.evaluate(sample_raw_house)
+        assert res_south.passes_gate is True
+
+        # Case 2: North-facing property rejected by Gate 6
+        sample_raw_house.facing_direction = "North"
+        res_north = evaluator.evaluate(sample_raw_house)
+        assert res_north.passes_gate is False
+        assert any("does not match required orientation 'South'" in r for r in res_north.gate_failure_reasons)
+
+        # Case 3: Unspecified facing direction rejected when specific preference is active
+        sample_raw_house.facing_direction = None
+        res_unspecified = evaluator.evaluate(sample_raw_house)
+        assert res_unspecified.passes_gate is False
+        assert any("Property facing direction 'Unspecified' does not match required orientation 'South'" in r for r in res_unspecified.gate_failure_reasons)
+
+    def test_gatekeeper_allows_all_when_facing_direction_is_any(self, base_config, sample_raw_house):
+        # Arrange: User selected "Any" facing direction
+        base_config["preferred_facing_direction"] = "Any"
+        evaluator = PropertyEvaluator(base_config)
+
+        for direction in ["North", "South", "East", "West", None]:
+            sample_raw_house.facing_direction = direction
+            result = evaluator.evaluate(sample_raw_house)
+            assert result.passes_gate is True
+
+    def test_gatekeeper_north_allows_north_and_north_rear(self, base_config, sample_raw_house):
+        # Arrange: User selected "North" facing direction
+        base_config["preferred_facing_direction"] = "North"
+        evaluator = PropertyEvaluator(base_config)
+
+        sample_raw_house.facing_direction = "North"
+        assert evaluator.evaluate(sample_raw_house).passes_gate is True
+
+        sample_raw_house.facing_direction = "North Rear"
+        assert evaluator.evaluate(sample_raw_house).passes_gate is True
+
+        sample_raw_house.facing_direction = "South"
+        res = evaluator.evaluate(sample_raw_house)
+        assert res.passes_gate is False
+        assert any("does not match required orientation 'North'" in r for r in res.gate_failure_reasons)
 
 
 class TestBuilderDesignCompatibility:

@@ -120,7 +120,7 @@ class TestPipelineE2EFullFlow:
             listed_date="Today",
         )
 
-        # 2. Qualified Vacant Land (Glen Waverley, East-facing, $1.05M)
+        # 2. Qualified Vacant Land (Glen Waverley, North Rear-facing, $1.05M)
         qualified_land = RawListing(
             id="gw-pass-2",
             title="Vacant Land Ready to Build",
@@ -134,7 +134,7 @@ class TestPipelineE2EFullFlow:
             estimated_frontage=18.0,
             estimated_depth=40.0,
             is_rectangular=True,
-            facing_direction="East",
+            facing_direction="North Rear",
             property_type="land",
             sale_method="Private Sale",
             status="Available",

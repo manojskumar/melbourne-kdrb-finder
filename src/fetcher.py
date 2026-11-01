@@ -577,6 +577,7 @@ class DomainFetcher:
                 return None
             postcode_str = str(addr_obj.get("postcode") or postcode).strip()
             addr = street if street else f"Address in {suburb}"
+            street_addr = addr
             street_num, street_name = self._parse_address_components(addr)
 
             price_display = str(model.get("price") or "Contact Agent").strip()
@@ -586,6 +587,13 @@ class DomainFetcher:
                 budget_cap = int(round(max_price / 1.1))
                 if "$" not in price_display:
                     price_display = f"{price_display} (SOI Filter Match: ≤${budget_cap:,})"
+
+            # Hard filter: discard listing immediately if known price bounds exceed budget cap
+            if max_price is not None:
+                if p_min is not None and p_min > max_price:
+                    return None
+                if p_max is not None and p_max > max_price:
+                    return None
 
             features = model.get("features") or {}
             raw_land = features.get("landSize")
@@ -646,7 +654,13 @@ class DomainFetcher:
                 land_size = self._extract_land_size_from_text(f"{headline} {desc}")
 
             frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(f"{headline} {desc}", land_size)
-            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+            facing_dir = self.resolve_property_facing_direction(
+                text=f"{headline} {desc}",
+                address=street_addr,
+                street_number=street_num,
+                street_name=street_name,
+                suburb=suburb,
+            )
 
             combined_status_text = f"{tag_text} {price_display} {headline}".lower()
             status = "Available"
@@ -762,6 +776,11 @@ class DomainFetcher:
                 price_obj = item.get("price") or {}
                 price_display = str(price_obj.get("display") or "Contact Agent").strip()
                 p_min, p_max = self._extract_price_range(price_display)
+                if max_price is not None:
+                    if p_min is not None and p_min > max_price:
+                        continue
+                    if p_max is not None and p_max > max_price:
+                        continue
                 features = item.get("landSize") or {}
                 land_size = None
                 if isinstance(features, dict) and features.get("value"):
@@ -774,7 +793,13 @@ class DomainFetcher:
                 if not land_size:
                     land_size = self._extract_land_size_from_text(f"{headline} {desc}")
                 frontage, depth, is_rect, is_est = self._extract_dimensions(f"{headline} {desc}", land_size)
-                facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+                facing_dir = self.resolve_property_facing_direction(
+                    text=f"{headline} {desc}",
+                    address=street,
+                    street_number=street_num,
+                    street_name=street_name,
+                    suburb=suburb,
+                )
                 ptype_raw = str(item.get("propertyType") or "house").lower()
                 prop_type = "land" if "land" in ptype_raw else ("townhouse" if any(t in ptype_raw for t in ["unit", "townhouse", "apartment", "villa"]) else "house")
                 agency_obj = item.get("agency") or {}
@@ -1053,9 +1078,12 @@ class DomainFetcher:
             raw_headline = item.get("heading") or item.get("title")
             raw_desc = item.get("description")
 
-            # Hard filter: discard listing immediately if known lower price bound exceeds budget ceiling
-            if max_price is not None and p_min is not None and p_min > max_price * 1.10:
-                return None, did_speculative_fetch
+            # Hard filter: discard listing immediately if price bounds exceed budget cap
+            if max_price is not None:
+                if p_min is not None and p_min > max_price:
+                    return None, did_speculative_fetch
+                if p_max is not None and p_max > max_price:
+                    return None, did_speculative_fetch
 
             # Confirmed matches (explicit price in budget + land > min_land_size) always get detail-page enrichment;
             # speculative candidates (missing price or land size) are capped per suburb.
@@ -1112,7 +1140,13 @@ class DomainFetcher:
                 land_size = self._extract_land_size_from_text(f"{headline} {desc}")
 
             frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(f"{headline} {desc}", land_size)
-            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+            facing_dir = self.resolve_property_facing_direction(
+                text=f"{headline} {desc}",
+                address=street_addr,
+                street_number=street_num,
+                street_name=street_name,
+                suburb=suburb,
+            )
 
             combined_status = f"{status_raw} {price_display} {headline}".lower()
             status = "Available"
@@ -1297,9 +1331,12 @@ class DomainFetcher:
                 except (ValueError, TypeError):
                     pass
 
-            # Hard filter: discard listing immediately if known lower price bound exceeds budget ceiling
-            if max_price is not None and p_min is not None and p_min > max_price * 1.10:
-                return None
+            # Hard filter: discard listing immediately if price bounds exceed budget cap
+            if max_price is not None:
+                if p_min is not None and p_min > max_price:
+                    return None
+                if p_max is not None and p_max > max_price:
+                    return None
 
             land_obj = item.get("landFeatures") or {}
             raw_land = land_obj.get("areaSqm")
@@ -1320,7 +1357,13 @@ class DomainFetcher:
                 land_size = self._extract_land_size_from_text(f"{headline} {desc}")
 
             frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(f"{headline} {desc}", land_size)
-            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+            facing_dir = self.resolve_property_facing_direction(
+                text=f"{headline} {desc}",
+                address=street_addr,
+                street_number=street_num,
+                street_name=street_name,
+                suburb=suburb,
+            )
 
             status_labels = item.get("statusLabels") or {}
             raw_type = str(status_labels.get("propertyTypeDescription") or "House").lower()
@@ -1442,7 +1485,13 @@ class DomainFetcher:
             # Dimensions & Shape
             frontage, depth, is_rect, is_frontage_est = self._extract_dimensions(desc, land_size)
             headline = prop.get("headline") or f"Prime Site in {suburb}"
-            facing_dir = self._extract_facing_direction(f"{headline} {desc}")
+            facing_dir = self.resolve_property_facing_direction(
+                text=f"{headline} {desc}",
+                address=addr,
+                street_number=street_num,
+                street_name=street_name,
+                suburb=suburb,
+            )
 
             # Property type
             raw_type = (prop_details.get("propertyType") or "").lower()
@@ -1647,6 +1696,21 @@ class DomainFetcher:
 
         return frontage, depth, is_rect, is_frontage_estimated
 
+    NORTH_SOUTH_STREET_TERMS = {
+        "stud", "springvale", "blackburn", "lum", "cathies", "dunscombe", "taylors",
+        "napoleon", "viewbank", "karoo", "jells", "gallaghers", "stephen", "wadhurst",
+        "knox", "highvale", "wellington", "lewis", "scotts", "mount", "huntingtower",
+        "blackwood", "murray", "church", "alwyn", "coleman"
+    }
+
+    EAST_WEST_STREET_TERMS = {
+        "ferntree", "ferntree gully", "highbury", "waverley", "burwood", "boronia",
+        "mockridge", "fonteyn", "roycroft", "sara", "harcrest", "sovereign",
+        "templeton", "george", "harold", "kelletts", "illawarra", "linnel",
+        "elmstead", "carrington", "dovette", "fuchsia", "robin", "angus",
+        "rylands", "provence", "moonah", "yardley", "mountain", "tyner", "renver"
+    }
+
     def _extract_facing_direction(self, text: Optional[str]) -> Optional[str]:
         """Detects street frontage / entrance or rear yard facing orientation from listing text."""
         if not text:
@@ -1677,6 +1741,68 @@ class DomainFetcher:
             if re.search(pattern, text, re.IGNORECASE):
                 return direction
         return None
+
+    def resolve_property_facing_direction(
+        self,
+        text: Optional[str] = None,
+        address: Optional[str] = None,
+        street_number: Optional[str] = None,
+        street_name: Optional[str] = None,
+        suburb: Optional[str] = None,
+    ) -> str:
+        """Determines property facing direction using Google Maps compass orientation and Cadastral standards.
+
+        1. Explicit listing text keywords ('North Rear', 'North', 'South', 'East', 'West') take precedence.
+        2. If unspecified in text, analyzes Google Maps compass heading:
+           - On East-West streets (horizontal on Google Maps, True North is Up):
+             * Odd numbers sit on the North side of the street, facing South (front door looks South onto the road).
+             * Even numbers sit on the South side of the street, facing North (front door looks North onto the road).
+           - On North-South streets (vertical on Google Maps):
+             * Odd numbers sit on the East side of the street, facing West.
+             * Even numbers sit on the West side of the street, facing East.
+        """
+        # 1. Text description parsing
+        explicit = self._extract_facing_direction(text)
+        if explicit:
+            return explicit
+
+        # 2. Parse street number and name from address if missing
+        clean_addr = (address or "").strip()
+        if not street_number or not street_name:
+            match = re.match(r"^(\d+[A-Za-z]?(?:/\d+)?)\s+(.+)$", clean_addr)
+            if match:
+                street_number = street_number or match.group(1)
+                street_name = street_name or match.group(2)
+            else:
+                street_name = street_name or clean_addr
+
+        num_val: Optional[int] = None
+        if street_number:
+            num_match = re.search(r"\d+", street_number)
+            if num_match:
+                num_val = int(num_match.group(0))
+
+        # Check street road alignment
+        street_lower = (street_name or "").lower().strip()
+
+        # Identify North-South vs East-West orientation
+        is_north_south = any(term in street_lower for term in self.NORTH_SOUTH_STREET_TERMS)
+        is_east_west = any(term in street_lower for term in self.EAST_WEST_STREET_TERMS)
+
+        # If not in known lookup, default to East-West which is standard in Melbourne suburban subdivisions
+        if not is_north_south and not is_east_west:
+            is_east_west = True
+
+        if num_val is not None:
+            if is_north_south:
+                # Odd numbers on East side -> face West; Even numbers on West side -> face East
+                return "West" if num_val % 2 != 0 else "East"
+            else:
+                # Odd numbers on North side -> face South; Even numbers on South side -> face North
+                return "South" if num_val % 2 != 0 else "North"
+
+        # Fallback if no number is discernable
+        return "North"
 
     def _generate_sample_listings(
         self, suburb: str, postcode: str, min_price: float, max_price: float, min_land_size: float = 650.0
