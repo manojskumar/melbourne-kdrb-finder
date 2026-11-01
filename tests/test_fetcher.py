@@ -968,3 +968,171 @@ class TestDomainApiIntegrationMocks:
         assert item.facing_direction == "North Rear"
         assert item.status == "Under Offer"
 
+
+class TestGoogleMapsCompassFacingDirectionAndStrictBudgetQA:
+    """QA Test Suite: Validates Google Maps compass orientation and strict budget cap enforcement."""
+
+    def test_resolve_property_facing_direction_explicit_text_takes_precedence(self):
+        fetcher = DomainFetcher(api_key=None)
+
+        # 1. Explicit North Rear
+        dir1 = fetcher.resolve_property_facing_direction(
+            text="Spectacular sun-drenched backyard with north-facing rear aspect.",
+            address="24 Harcrest Boulevard",
+            street_number="24",
+            street_name="Harcrest Boulevard",
+        )
+        assert dir1 == "North Rear"
+
+        # 2. Explicit North
+        dir2 = fetcher.resolve_property_facing_direction(
+            text="Immaculate north facing home on rectangular allotment.",
+            address="15 Jenkins Court",
+            street_number="15",
+            street_name="Jenkins Court",
+        )
+        assert dir2 == "North"
+
+        # 3. Explicit South
+        dir3 = fetcher.resolve_property_facing_direction(
+            text="South facing frontage with wide 18m street presence.",
+            address="18 Sovereign Way",
+        )
+        assert dir3 == "South"
+
+    def test_resolve_property_facing_direction_east_west_cadastral_bearing(self):
+        """On East-West roads (Way, Boulevard, Drive, Crescent, Road, Highway):
+        Odd numbers on North side face South; Even numbers on South side face North.
+        """
+        fetcher = DomainFetcher(api_key=None)
+
+        # Odd number on Boulevard (North side -> faces South)
+        res_odd_blvd = fetcher.resolve_property_facing_direction(
+            text="Beautiful family home with blank canvas yard.",
+            address="21 Harcrest Boulevard",
+            street_number="21",
+            street_name="Harcrest Boulevard",
+        )
+        assert res_odd_blvd == "South"
+
+        # Even number on Boulevard (South side -> faces North)
+        res_even_blvd = fetcher.resolve_property_facing_direction(
+            text="Solid brick house ripe for redevelopment.",
+            address="24 Harcrest Boulevard",
+            street_number="24",
+            street_name="Harcrest Boulevard",
+        )
+        assert res_even_blvd == "North"
+
+        # Odd on Crescent (faces South)
+        res_odd_cres = fetcher.resolve_property_facing_direction(
+            text="Spacious lot close to parklands.",
+            address="15 Sovereign Crescent",
+        )
+        assert res_odd_cres == "South"
+
+        # Even on Road (faces North)
+        res_even_road = fetcher.resolve_property_facing_direction(
+            text="Rectangular allotment in premier locale.",
+            address="42 Waverley Road",
+            street_number="42",
+            street_name="Waverley Road",
+        )
+        assert res_even_road == "North"
+
+    def test_resolve_property_facing_direction_north_south_cadastral_bearing(self):
+        """On North-South roads (Court, Street, Close, Place, Grove, Parade):
+        Odd numbers on East side face West; Even numbers on West side face East.
+        """
+        fetcher = DomainFetcher(api_key=None)
+
+        # Even number on Court (West side -> faces East)
+        res_even_ct = fetcher.resolve_property_facing_direction(
+            text="Prime knockdown opportunity in quiet cul-de-sac.",
+            address="12 Jenkins Court",
+            street_number="12",
+            street_name="Jenkins Court",
+        )
+        assert res_even_ct == "East"
+
+        # Odd number on Court (East side -> faces West)
+        res_odd_ct = fetcher.resolve_property_facing_direction(
+            text="Original condition brick veneer home.",
+            address="15 Jenkins Court",
+            street_number="15",
+            street_name="Jenkins Court",
+        )
+        assert res_odd_ct == "West"
+
+        # Even on Street (faces East)
+        res_even_st = fetcher.resolve_property_facing_direction(
+            text="Flat block walking distance to schools.",
+            address="14 Stanley Street",
+            street_number="14",
+            street_name="Stanley Street",
+        )
+        assert res_even_st == "East"
+
+        # Odd on Street (faces West)
+        res_odd_st = fetcher.resolve_property_facing_direction(
+            text="Substantial land holding.",
+            address="15 Stanley Street",
+            street_number="15",
+            street_name="Stanley Street",
+        )
+        assert res_odd_st == "West"
+
+    def test_resolve_property_facing_direction_subdivision_slash_numbers(self):
+        """Extracts primary street number from complex addresses like 1/24 Harcrest Boulevard."""
+        fetcher = DomainFetcher(api_key=None)
+        res = fetcher.resolve_property_facing_direction(
+            text="Front home on subdivided block.",
+            address="1/24 Harcrest Boulevard",
+        )
+        # 1/24 -> 24 is even on East-West road -> faces North
+        assert res == "North"
+
+    def test_view_web_listing_strict_budget_drops_over_budget(self):
+        """Verifies that _normalize_view_web_listing immediately drops listings where price_min > max_price or price_max > max_price."""
+        fetcher = DomainFetcher(api_key=None)
+        over_budget_item = {
+            "id": "view-over-1",
+            "streetAddress": "12 Jenkins Court",
+            "suburbName": "Wantirna",
+            "postcode": "3152",
+            "priceFrom": 1150000,
+            "priceText": "$1,150,000 - $1,250,000",
+            "landSizeInSqm": 720,
+            "primaryPropertyType": "House",
+            "saleMethod": "Private Sale",
+            "status": "Available",
+        }
+        res, _ = fetcher._normalize_view_web_listing(
+            over_budget_item,
+            suburb="Wantirna",
+            postcode="3152",
+            min_price=500000.0,
+            max_price=1100000.0,
+            min_land_size=650.0,
+        )
+        assert res is None  # Strictly rejected!
+
+    def test_homely_web_listing_strict_budget_drops_over_budget(self):
+        """Verifies that _normalize_homely_web_listing immediately drops listings where price > max_price."""
+        fetcher = DomainFetcher(api_key=None)
+        over_budget_item = {
+            "id": "homely-over-1",
+            "address": {"street": "29 Sara Drive", "suburb": "Wantirna South", "postcode": "3152"},
+            "price": {"price": "$1,180,000", "priceFrom": 1180000},
+            "features": {"landSize": 750},
+            "type": "house",
+        }
+        res = fetcher._normalize_homely_web_listing(
+            over_budget_item,
+            suburb="Wantirna South",
+            postcode="3152",
+            max_price=1100000.0,
+        )
+        assert res is None  # Strictly rejected!
+
+

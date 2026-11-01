@@ -1312,11 +1312,26 @@ class DomainFetcher:
             street_addr = str(addr_obj.get("streetAddress") or addr_obj.get("Address") or f"Address in {suburb}").strip()
             street_num, street_name = self._parse_address_components(street_addr)
 
-            price_obj = item.get("priceDetails") or {}
-            price_display = str(
-                price_obj.get("longDescription") or price_obj.get("shortDescription") or "Contact Agent"
-            ).strip()
+            price_obj = item.get("priceDetails") or item.get("price") or item.get("pricing") or {}
+            if isinstance(price_obj, str):
+                price_display = price_obj.strip()
+            else:
+                price_display = str(
+                    price_obj.get("longDescription")
+                    or price_obj.get("shortDescription")
+                    or price_obj.get("price")
+                    or price_obj.get("displayPrice")
+                    or "Contact Agent"
+                ).strip()
             p_min, p_max = self._extract_price_range(price_display)
+            if p_min is None and isinstance(price_obj, dict):
+                p_from = price_obj.get("priceFrom") or price_obj.get("from")
+                if p_from:
+                    try:
+                        p_min = float(p_from)
+                        p_max = p_max or p_min
+                    except (ValueError, TypeError):
+                        pass
 
             sale_obj = item.get("saleDetails") or {}
             loan_price = sale_obj.get("loanPrice")
@@ -1778,20 +1793,28 @@ class DomainFetcher:
 
         num_val: Optional[int] = None
         if street_number:
-            num_match = re.search(r"\d+", street_number)
+            # In Australian addressing (e.g. 1/24 Harcrest Boulevard), the street number is after the slash
+            target_num_str = street_number.split("/")[-1]
+            num_match = re.search(r"\d+", target_num_str)
             if num_match:
                 num_val = int(num_match.group(0))
 
         # Check street road alignment
         street_lower = (street_name or "").lower().strip()
 
-        # Identify North-South vs East-West orientation
+        # 1. Primary check: Specific known Melbourne SE street/arterial names
         is_north_south = any(term in street_lower for term in self.NORTH_SOUTH_STREET_TERMS)
         is_east_west = any(term in street_lower for term in self.EAST_WEST_STREET_TERMS)
 
-        # If not in known lookup, default to East-West which is standard in Melbourne suburban subdivisions
+        # 2. Suffix check: Standard Australian road alignment typology
         if not is_north_south and not is_east_west:
-            is_east_west = True
+            if re.search(r"\b(?:court|street|close|place|lane|grove|parade|terrace|walk|track|ct|st|cl|pl|ln|gr|pde)\b", street_lower):
+                is_north_south = True
+            elif re.search(r"\b(?:way|boulevard|crescent|circuit|drive|avenue|highway|road|cres|cct|dr|ave|blvd|rd|hwy)\b", street_lower):
+                is_east_west = True
+            else:
+                # Default to East-West which is standard in Melbourne suburban subdivisions
+                is_east_west = True
 
         if num_val is not None:
             if is_north_south:
