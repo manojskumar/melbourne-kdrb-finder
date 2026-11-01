@@ -195,3 +195,23 @@ class TestEmailNotifier:
         sample_prop = evaluator.evaluate(sample_raw_house)
         sample_html = notifier._render_digest_html([sample_prop])
         assert "Offline Demo Sample Feed Active" in sample_html
+
+    def test_email_card_main_heading_and_hero_link_to_realestate_com_au(self, base_config, sample_raw_house):
+        """Verifies that the main property title heading and hero image link directly to realestate.com.au,
+        and that 'View on Realestate.com.au' action button is present.
+        """
+        notifier = EmailNotifier(api_key=None, recipient_email="test@user.com")
+        evaluator = PropertyEvaluator(base_config)
+        prop = evaluator.evaluate(sample_raw_house)
+
+        card_html = notifier._render_property_card(prop)
+
+        # 1. Main address heading right below image is a hyperlink to realestate.com.au
+        assert 'href="https://www.realestate.com.au/buy/in-wantirna-south,+vic+3152/list-1?keywords=18+Sovereign+Way+Wantirna+South"' in card_html
+        assert "18 Sovereign Way, Wantirna South ↗" in card_html
+
+        # 2. Prominent REA action button is present
+        assert "View on Realestate.com.au ↗" in card_html
+
+        # 3. Native listing URL is still preserved in secondary button
+        assert "View Portal Listing ↗" in card_html

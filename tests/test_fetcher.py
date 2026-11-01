@@ -720,6 +720,38 @@ class TestDomainApiIntegrationMocks:
 
         assert sold.status == "Under Offer"
 
+    @patch("requests.post")
+    def test_domain_api_403_disables_future_api_calls_and_warns(self, mock_post):
+        """Verifies that when Domain Developer API returns HTTP 403 Forbidden, DomainFetcher caches the unauthorized state and avoids repeating failing API calls."""
+        mock_post.return_value = MagicMock(status_code=403, text='{"message": "User is not authorized"}')
+
+        fetcher = DomainFetcher(api_key="unauthorized_test_key", allow_sample_fallback=True)
+        assert fetcher._domain_api_unauthorized is False
+
+        # First call triggers 403
+        fetcher.fetch_suburb_listings(
+            suburb="Wantirna",
+            postcode="3152",
+            property_types=["house"],
+            min_price=500000.0,
+            max_price=1100000.0,
+        )
+
+        assert mock_post.call_count == 1
+        assert fetcher._domain_api_unauthorized is True
+
+        # Second call skips Domain API post completely
+        fetcher.fetch_suburb_listings(
+            suburb="Rowville",
+            postcode="3178",
+            property_types=["house"],
+            min_price=500000.0,
+            max_price=1100000.0,
+        )
+
+        # Still 1 call because subsequent suburb skipped Domain API
+        assert mock_post.call_count == 1
+
     @patch("requests.get")
     def test_anti_403_http2_tls_fallback_resolves_403(self, mock_get):
         """Verifies that when requests.get returns HTTP 403, DomainFetcher promotes to Tier 1 HTTP/2 TLS transport and caches the working transport."""

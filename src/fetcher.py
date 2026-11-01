@@ -43,6 +43,7 @@ class DomainFetcher:
         self.enable_browser_fallback_in_tests = enable_browser_fallback_in_tests
         self._preferred_host_transport: Dict[str, str] = {}
         self._waf_blocked_hosts: set = set()
+        self._domain_api_unauthorized: bool = False
         if allow_sample_fallback is not None:
             self.allow_sample_fallback = bool(allow_sample_fallback)
         else:
@@ -296,7 +297,7 @@ class DomainFetcher:
         use_sample_fallback = (
             self.allow_sample_fallback if allow_sample_fallback is None else bool(allow_sample_fallback)
         )
-        if self.api_key:
+        if self.api_key and not self._domain_api_unauthorized:
             endpoint = f"{self.base_url}/listings/residential/_search"
             headers = {
                 "X-Api-Key": self.api_key,
@@ -337,6 +338,13 @@ class DomainFetcher:
                         if parsed:
                             listings.append(parsed)
                     return listings
+                elif resp.status_code == 403:
+                    self._domain_api_unauthorized = True
+                    logger.warning(
+                        f"Domain Developer API returned HTTP 403 Forbidden for {suburb} ({resp.text.strip()}). "
+                        "The DOMAIN_API_KEY lacks active 'Listings' package permissions on developer.domain.com.au. "
+                        "Disabling Domain API for remaining suburbs in this run and using resilient live feeds."
+                    )
                 else:
                     logger.error(
                         f"Domain API returned {resp.status_code}: {resp.text}. Attempting live public web feeds."
@@ -823,7 +831,7 @@ class DomainFetcher:
             return None
 
         suburb_slug = re.sub(r"\s+", "-", suburb.strip().lower())
-        base_url = f"https://view.com.au/for-sale/vic/in-{suburb_slug}-{postcode}/"
+        base_url = f"https://view.com.au/for-sale/vic/in-{suburb_slug}-{postcode}/?price-to={int(max_price)}"
         headers = self._default_browser_headers()
 
         try:
@@ -1045,6 +1053,10 @@ class DomainFetcher:
             raw_headline = item.get("heading") or item.get("title")
             raw_desc = item.get("description")
 
+            # Hard filter: discard listing immediately if known lower price bound exceeds budget ceiling
+            if max_price is not None and p_min is not None and p_min > max_price * 1.10:
+                return None, did_speculative_fetch
+
             # Confirmed matches (explicit price in budget + land > min_land_size) always get detail-page enrichment;
             # speculative candidates (missing price or land size) are capped per suburb.
             confirmed_match = (
@@ -1178,7 +1190,7 @@ class DomainFetcher:
             return None
 
         suburb_slug = re.sub(r"\s+", "-", suburb.strip().lower())
-        url = f"https://www.homely.com.au/for-sale/{suburb_slug}-vic-{postcode}/real-estate"
+        url = f"https://www.homely.com.au/for-sale/{suburb_slug}-vic-{postcode}/real-estate?maxPrice={int(max_price)}"
         headers = self._default_browser_headers()
 
         try:
@@ -1194,7 +1206,7 @@ class DomainFetcher:
 
             results: List[RawListing] = []
             for item in raw_listings:
-                parsed = self._normalize_homely_web_listing(item, suburb, postcode)
+                parsed = self._normalize_homely_web_listing(item, suburb, postcode, max_price=max_price)
                 if parsed:
                     results.append(parsed)
 
@@ -1247,6 +1259,7 @@ class DomainFetcher:
         item: Dict[str, Any],
         suburb: str,
         postcode: str,
+        max_price: Optional[float] = None,
     ) -> Optional[RawListing]:
         """Normalizes a Homely.com.au ssrData listing object into RawListing."""
         try:
@@ -1283,6 +1296,10 @@ class DomainFetcher:
                             price_display = f"{price_display} (Guide: ${int(lp):,})"
                 except (ValueError, TypeError):
                     pass
+
+            # Hard filter: discard listing immediately if known lower price bound exceeds budget ceiling
+            if max_price is not None and p_min is not None and p_min > max_price * 1.10:
+                return None
 
             land_obj = item.get("landFeatures") or {}
             raw_land = land_obj.get("areaSqm")

@@ -541,3 +541,55 @@ class TestRiskAdjustersAndScoring:
         assert result.passes_gate is False
         assert any("Verified frontage 17.8m is below configured minimum 18.5m" in r for r in result.gate_failure_reasons)
         assert any("Verified depth 40.0m is below configured minimum 42.0m" in r for r in result.gate_failure_reasons)
+
+    def test_unpriced_luxury_residence_rejected_by_gatekeeper(self, base_config, sample_raw_house):
+        """Regression test for 12 Jenkins Court: Luxury homes with hidden prices (Inspection By Appointment Only)
+        must be rejected by Gatekeeper due to luxury markers even if land size * benchmark is within budget cap.
+        """
+        evaluator = PropertyEvaluator(base_config)
+        sample_raw_house.address = "12 Jenkins Court"
+        sample_raw_house.suburb = "Wantirna"
+        sample_raw_house.land_size_sqm = 900.0  # 900 * 1150 = $1,035,000 (within $1.1M cap)
+        sample_raw_house.price_display = "Inspection By Appointment Only"
+        sample_raw_house.price_min = None
+        sample_raw_house.price_max = None
+        sample_raw_house.title = "Grand Palatial Executive Residence with Inground Swimming Pool"
+        sample_raw_house.description = "Magnificent 5 bedroom luxury home with championship tennis court and palatial finishes."
+
+        result = evaluator.evaluate(sample_raw_house)
+
+        assert result.passes_gate is False
+        assert any("exhibits luxury dwelling markers" in r for r in result.gate_failure_reasons)
+
+    def test_unpriced_hidden_price_without_kdrb_keywords_rejected(self, base_config, sample_raw_house):
+        """Unpriced listings with 'Contact Agent' / 'Inspection By Appointment' lacking knockdown keywords are rejected."""
+        evaluator = PropertyEvaluator(base_config)
+        sample_raw_house.address = "25 Secret Way"
+        sample_raw_house.suburb = "Wantirna"
+        sample_raw_house.land_size_sqm = 750.0
+        sample_raw_house.price_display = "Inspection By Appointment Only"
+        sample_raw_house.price_min = None
+        sample_raw_house.price_max = None
+        sample_raw_house.title = "Family Home in Peaceful Pocket"
+        sample_raw_house.description = "Lovely solid family home close to schools and parklands."
+
+        result = evaluator.evaluate(sample_raw_house)
+
+        assert result.passes_gate is False
+        assert any("lacks a verified price guide" in r for r in result.gate_failure_reasons)
+
+    def test_unpriced_genuine_knockdown_candidate_allowed_when_within_benchmark(self, base_config, sample_raw_house):
+        """Unpriced listings with explicit knockdown/rebuild keywords and within benchmark land value are allowed."""
+        evaluator = PropertyEvaluator(base_config)
+        sample_raw_house.address = "18 Original Court"
+        sample_raw_house.suburb = "Wantirna South"
+        sample_raw_house.land_size_sqm = 750.0  # 750 * 1250 = $937,500 <= $1.1M
+        sample_raw_house.price_display = "Auction"
+        sample_raw_house.price_min = None
+        sample_raw_house.price_max = None
+        sample_raw_house.title = "Original 1970s Brick Home - Prime Knockdown Rebuild Opportunity"
+        sample_raw_house.description = "Tired original dwelling on prime rectangular land ready to demolish for your luxury dream home STCA."
+
+        result = evaluator.evaluate(sample_raw_house)
+
+        assert result.passes_gate is True

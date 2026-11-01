@@ -285,6 +285,16 @@ class EmailNotifier:
         street_view_url = html.escape(f"https://www.google.com/maps/search/?api=1&query={encoded_addr}")
         frontage_badge = "(Est.)" if l.is_frontage_estimated else "(Verified)"
 
+        # Realestate.com.au destination URL (ensures main link directs to realestate.com.au, not Google Maps)
+        if "realestate.com.au" in (l.listing_url or ""):
+            rea_url = l.listing_url
+        else:
+            clean_suburb = l.suburb.lower().strip().replace(" ", "-")
+            addr_encoded = urllib.parse.quote_plus(f"{l.address} {l.suburb}")
+            postcode_str = f"+{l.postcode}" if l.postcode else ""
+            rea_url = f"https://www.realestate.com.au/buy/in-{clean_suburb},+vic{postcode_str}/list-1?keywords={addr_encoded}"
+        rea_url_esc = html.escape(rea_url)
+
         # Feedback action URLs (Thumbs Up / Down)
         enc_id = urllib.parse.quote_plus(l.id)
         enc_addr = urllib.parse.quote_plus(l.address)
@@ -307,21 +317,27 @@ class EmailNotifier:
         <div style="background: white; border-radius: 16px; overflow: hidden; margin-bottom: 24px; border: 1px solid #cbd5e1; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
           <!-- Property Hero Image -->
           <div style="position: relative; height: 240px; background-color: #1e293b; overflow: hidden;">
-            <img src="{photo_esc}" alt="{addr_esc}" style="width: 100%; height: 100%; object-fit: cover;">
-            <div style="position: absolute; top: 14px; left: 14px; background: {badge_bg}; color: white; font-weight: 700; font-size: 12px; padding: 6px 12px; border-radius: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);">
+            <a href="{rea_url_esc}" target="_blank" style="display: block; width: 100%; height: 100%; text-decoration: none;">
+              <img src="{photo_esc}" alt="{addr_esc}" style="width: 100%; height: 100%; object-fit: cover;">
+            </a>
+            <div style="position: absolute; top: 14px; left: 14px; background: {badge_bg}; color: white; font-weight: 700; font-size: 12px; padding: 6px 12px; border-radius: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.2); pointer-events: none;">
               {badge_text}
             </div>
             {shortlist_badge}
-            <div style="position: absolute; bottom: 14px; right: 14px; background: rgba(15,23,42,0.85); backdrop-filter: blur(4px); color: white; font-weight: 700; font-size: 13px; padding: 6px 12px; border-radius: 8px;">
+            <div style="position: absolute; bottom: 14px; right: 14px; background: rgba(15,23,42,0.85); backdrop-filter: blur(4px); color: white; font-weight: 700; font-size: 13px; padding: 6px 12px; border-radius: 8px; pointer-events: none;">
               {prop_type_esc} • {html.escape(l.sale_method)}
             </div>
           </div>
 
           <div style="padding: 20px;">
-            <!-- Title & Address -->
+            <!-- Title & Address (Hyperlinked directly to realestate.com.au to prevent email client auto-linking to Google Maps) -->
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <div>
-                <h2 style="margin: 0 0 4px 0; font-size: 18px; font-weight: 800; color: #0f172a;">{addr_esc}, {suburb_esc}</h2>
+                <h2 style="margin: 0 0 4px 0; font-size: 18px; font-weight: 800; color: #0f172a;">
+                  <a href="{rea_url_esc}" target="_blank" style="color: #0f172a; text-decoration: none; border-bottom: 1px dotted #94a3b8;">
+                    {addr_esc}, {suburb_esc} ↗
+                  </a>
+                </h2>
                 <div style="font-size: 13px; color: #64748b;">Listed via <strong>{agency_esc}</strong> • {date_esc}</div>
               </div>
               <div style="text-align: right;">
@@ -390,11 +406,14 @@ class EmailNotifier:
             </div>
 
             <!-- Action Buttons -->
-            <div style="display: flex; gap: 10px; margin-top: 18px;">
-              <a href="{listing_url_esc}" target="_blank" style="flex: 1; text-align: center; background: #0284c7; color: white; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
-                View Floorplan &amp; Listing ↗
+            <div style="display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap;">
+              <a href="{rea_url_esc}" target="_blank" style="flex: 1; min-width: 160px; text-align: center; background: #e03c31; color: white; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
+                View on Realestate.com.au ↗
               </a>
-              <a href="{street_view_url}" target="_blank" style="flex: 1; text-align: center; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
+              <a href="{listing_url_esc}" target="_blank" style="flex: 1; min-width: 160px; text-align: center; background: #0284c7; color: white; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
+                View Portal Listing ↗
+              </a>
+              <a href="{street_view_url}" target="_blank" style="flex: 1; min-width: 160px; text-align: center; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 700;">
                 Google Street View 🔍
               </a>
             </div>

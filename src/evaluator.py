@@ -29,6 +29,31 @@ logger = logging.getLogger(__name__)
 class Gatekeeper:
     """SRP: Enforces strict Boolean validation gates against raw listings."""
 
+    HARD_LUXURY_ASSETS = re.compile(
+        r"\b(?:tennis\s+court|swimming\s+pool|inground\s+pool|in-ground\s+pool|sauna|cinema|theatre|"
+        r"palatial|mansion|5\s+bed(?:rooms?)?|6\s+bed(?:rooms?)?|7\s+bed(?:rooms?)?|"
+        r"4\s+bath(?:rooms?)?|5\s+bath(?:rooms?)?)\b",
+        re.IGNORECASE,
+    )
+
+    LUXURY_DWELLING = re.compile(
+        r"\b(?:luxury\s+(?:home|residence|mansion|living)|luxurious\s+(?:home|residence|mansion)|"
+        r"executive\s+residence|grand\s+residence|architecturally\s+designed\s+residence|fully\s+renovated)\b",
+        re.IGNORECASE,
+    )
+
+    KDRB_KEYWORDS = re.compile(
+        r"\b(?:knockdown|knock-down|knock\s+down|rebuild|demolish|demolition|land\s+value|"
+        r"redevelopment|blank\s+canvas|original\s+condition|renovate\s+or\s+detonate|"
+        r"builder|developer|stca|site\s+value|subdivide|subdivision)\b",
+        re.IGNORECASE,
+    )
+
+    UNPRICED_TERMS = re.compile(
+        r"\b(?:appointment|poa|price\s+on\s+application|contact\s+agent|call\s+agent|expression|eoi)\b",
+        re.IGNORECASE,
+    )
+
     def __init__(
         self,
         min_land_size: float = 650.0,
@@ -77,6 +102,21 @@ class Gatekeeper:
                     reasons.append(
                         f"Unpriced listing ({listing.price_display}) benchmark land value ${benchmark_land_val:,.0f} exceeds budget cap of ${self.max_price:,.0f}"
                     )
+                else:
+                    text_corpus = f"{listing.title} {listing.description} {listing.price_display}".lower()
+                    is_kdrb = bool(self.KDRB_KEYWORDS.search(text_corpus))
+                    if self.HARD_LUXURY_ASSETS.search(text_corpus):
+                        reasons.append(
+                            f"Unpriced listing ({listing.price_display}) exhibits luxury dwelling markers (likely >${self.max_price:,.0f}, failing KDRB feasibility)"
+                        )
+                    elif self.LUXURY_DWELLING.search(text_corpus) and not is_kdrb:
+                        reasons.append(
+                            f"Unpriced listing ({listing.price_display}) exhibits luxury dwelling markers (likely >${self.max_price:,.0f}, failing KDRB feasibility)"
+                        )
+                    elif self.UNPRICED_TERMS.search(text_corpus) and not is_kdrb:
+                        reasons.append(
+                            f"Unpriced listing ({listing.price_display}) lacks a verified price guide within ${self.max_price:,.0f} and does not specify knockdown/land value"
+                        )
 
         # Gate 4: Property Type
         if listing.property_type not in ["house", "land"]:
