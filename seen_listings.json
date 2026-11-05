@@ -159,5 +159,12 @@
     "suburb": "Lysterfield",
     "price": "$650,000-$715,000",
     "land_size": 1136.0
+  },
+  "view-18142758": {
+    "first_seen": "2026-11-05T00:10:47.743542+00:00",
+    "address": "33 Marykirk Drive",
+    "suburb": "Wheelers Hill",
+    "price": "Auction this Saturday!",
+    "land_size": 725.0
   }
 }
