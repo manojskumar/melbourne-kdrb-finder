@@ -166,5 +166,12 @@
     "suburb": "Wheelers Hill",
     "price": "Auction this Saturday!",
     "land_size": 725.0
+  },
+  "view-18276873": {
+    "first_seen": "2026-11-12T01:21:25.996920+00:00",
+    "address": "49 Goulburn Drive",
+    "suburb": "Rowville",
+    "price": "$780,000 - $850,000",
+    "land_size": 725.0
   }
 }
