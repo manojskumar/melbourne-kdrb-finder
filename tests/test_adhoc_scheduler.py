@@ -353,6 +353,22 @@ class TestUIAdhocButtonAndSecurity:
         assert "ADHOC_RUN: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}" in workflow_content
         assert "adhoc_mode" not in workflow_content
 
+    def test_github_actions_automated_alerts_disabled(self):
+        """Verifies that automated GitHub Actions daily schedule and job execution are disabled."""
+        root_dir = Path(__file__).resolve().parent.parent
+        workflow_content = (root_dir / ".github" / "workflows" / "daily_alert.yml").read_text(encoding="utf-8")
+
+        non_comment_lines = [
+            line.strip()
+            for line in workflow_content.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        # No active cron / schedule trigger
+        assert not any(line.startswith("schedule:") for line in non_comment_lines)
+        assert not any("cron:" in line for line in non_comment_lines)
+        # Job execution explicitly disabled as defense-in-depth
+        assert "if: false" in non_comment_lines
+
     def test_server_post_run_adhoc_full_e2e_unmocked_pipeline(self, tmp_path, sample_config):
         """Executes a full POST /api/run-adhoc through KDRBPortalRequestHandler -> run_pipeline -> DomainFetcher (live __NEXT_DATA__ feed) -> PropertyEvaluator -> EmailNotifier, and verifies test_only=True does not overwrite config.json on disk."""
         cfg_data = json.loads(sample_config.read_text(encoding="utf-8"))

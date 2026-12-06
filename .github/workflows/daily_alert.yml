@@ -1,9 +1,9 @@
-name: Daily Melbourne KDRB & Vacant Lot Alert (6:00 AM AEDT)
+name: Daily Melbourne KDRB & Vacant Lot Alert (Disabled)
 
 on:
-  schedule:
-    # 19:00 UTC corresponds to 06:00 AM AEDT (Melbourne Daylight Time UTC+11)
-    - cron: '0 19 * * *'
+  # Automated daily schedule disabled (alerts no longer required).
+  # Kept manual workflow_dispatch trigger solely as a valid GitHub Actions schema placeholder;
+  # the job below is also guarded with `if: false` so no alerts or runner minutes execute.
   workflow_dispatch:
 
 permissions:
@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   scan-and-alert:
+    # Disabled: prevent all automated and accidental manual alert executions on GitHub Actions.
+    if: false
     runs-on: ubuntu-latest
 
     steps:
